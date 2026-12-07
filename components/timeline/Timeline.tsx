@@ -1,0 +1,290 @@
+"use client";
+
+import { useCallback, useEffect, useRef } from "react";
+import { Timeline as VisTimeline } from "vis-timeline/standalone";
+import "vis-timeline/styles/vis-timeline-graph2d.min.css";
+
+import "./Timeline.css";
+import {
+  dateToYear,
+  formatAxisYear,
+  itemColor,
+  yearToDate,
+  type ColorBy,
+  type TimelineItem,
+} from "@/lib/timeline/items";
+
+export type VisibleRange = { startYear: number; endYear: number };
+
+type TimelineProps = {
+  items: TimelineItem[];
+  colorBy: ColorBy;
+  selectedId: string | null;
+  /** Pixels at the right edge covered by a drawer; a selected bar is kept clear of it. */
+  rightInset?: number;
+  onSelect: (id: string | null) => void;
+  /** Called after the user pans or zooms, and once after the first fit. */
+  onRangeChange?: (range: VisibleRange) => void;
+};
+
+type VisItem = {
+  id: string;
+  start: Date;
+  end: Date;
+  className: string;
+  style: string;
+  /** The hover tooltip; vis renders it as HTML, so it is escaped. */
+  title: string;
+  /** vis requires `content`; the template renders the real markup. */
+  content: string;
+  label: string;
+  cover: { src: string | null; color: string } | null;
+};
+
+const ZOOM_MIN_MS = 1000 * 60 * 60 * 24 * 30;
+const ZOOM_MAX_MS = 1000 * 60 * 60 * 24 * 365.25 * 12000;
+const FIT_PADDING = 0.04;
+// Extra room on the right of the fit so the last bars' labels are readable.
+const FIT_LABEL_ROOM = 0.1;
+
+// vis passes a moment object (typed as Date) to the label functions.
+type MomentLike = { year(): number; format(pattern: string): string };
+
+function minorLabel(date: Date, scale: string): string {
+  const m = date as unknown as MomentLike;
+  if (scale === "year") return formatAxisYear(m.year());
+  return m.format(scale === "month" ? "MMM" : scale === "day" ? "D" : "HH:mm");
+}
+
+function majorLabel(date: Date, scale: string): string {
+  return scale === "year"
+    ? ""
+    : formatAxisYear((date as unknown as MomentLike).year());
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function toVisItem(item: TimelineItem, colorBy: ColorBy): VisItem {
+  const color = itemColor(item, colorBy);
+  const tooltip = escapeHtml(
+    item.book ? `${item.title} · ${item.book.title}` : item.title,
+  );
+  return {
+    id: item.id,
+    start: item.start,
+    end: item.end,
+    className: colorBy === "book" ? "tl-bar tl-book" : "tl-bar",
+    style: `background-color: ${color}`,
+    title: tooltip,
+    content: item.title,
+    label: item.title,
+    cover:
+      colorBy === "book" && item.book
+        ? { src: item.book.coverImageUrl, color }
+        : null,
+  };
+}
+
+/** Builds a bar's label (and, in book mode, its cover) without HTML strings, so titles can't inject markup. */
+function renderContent(data?: VisItem): HTMLElement {
+  const wrap = document.createElement("span");
+  if (!data) return wrap;
+  if (data.cover) {
+    const cover = document.createElement(data.cover.src ? "img" : "span");
+    cover.className = "tl-cover";
+    if (cover instanceof HTMLImageElement && data.cover.src) {
+      cover.src = data.cover.src;
+      cover.alt = "";
+    } else {
+      cover.style.backgroundColor = "var(--color-wash)";
+    }
+    wrap.appendChild(cover);
+  }
+  const label = document.createElement("span");
+  label.className = "tl-label";
+  label.textContent = data.label;
+  wrap.appendChild(label);
+  return wrap;
+}
+
+/**
+ * A thin wrapper around vis-timeline: one bar per item, spanning its period,
+ * coloured by type or by book. It owns no data; the parent passes items and the
+ * selected id and hears about selection and the visible range. Reusable for
+ * saved timelines, Boards and embeds.
+ */
+export function Timeline({
+  items,
+  colorBy,
+  selectedId,
+  rightInset = 0,
+  onSelect,
+  onRangeChange,
+}: TimelineProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<VisTimeline | null>(null);
+  const fittedRef = useRef(false);
+  const itemsRef = useRef(items);
+  const handlers = useRef({ onSelect, onRangeChange });
+  useEffect(() => {
+    itemsRef.current = items;
+    handlers.current = { onSelect, onRangeChange };
+  });
+
+  const reportRange = useCallback(() => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    handlers.current.onRangeChange?.({
+      startYear: dateToYear(start),
+      endYear: dateToYear(end),
+    });
+  }, []);
+
+  const fitAll = useCallback(
+    (animation: boolean) => {
+      const timeline = timelineRef.current;
+      const list = itemsRef.current;
+      if (!timeline) return;
+      const first = list.length
+        ? Math.min(...list.map((i) => i.startYear))
+        : -3000;
+      const last = list.length ? Math.max(...list.map((i) => i.endYear)) : 2000;
+      const span = Math.max(last - first, 10);
+      timeline.setWindow(
+        yearToDate(first - span * FIT_PADDING),
+        yearToDate(last + span * (FIT_PADDING + FIT_LABEL_ROOM)),
+        { animation },
+        reportRange,
+      );
+    },
+    [reportRange],
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const timeline = new VisTimeline(container, [], {
+      height: "100%",
+      orientation: { axis: "top", item: "top" },
+      align: "left",
+      stack: true,
+      showCurrentTime: false,
+      selectable: true,
+      multiselect: false,
+      verticalScroll: true,
+      zoomKey: "ctrlKey",
+      zoomMin: ZOOM_MIN_MS,
+      zoomMax: ZOOM_MAX_MS,
+      margin: { item: { horizontal: 10, vertical: 8 }, axis: 12 },
+      tooltip: { followMouse: true, overflowMethod: "flip" },
+      format: { minorLabels: minorLabel, majorLabels: majorLabel },
+      template: (item?: VisItem) => renderContent(item) as unknown as string,
+    });
+    timelineRef.current = timeline;
+    timeline.on("select", (event: { items: (string | number)[] }) => {
+      const id = event.items[0];
+      handlers.current.onSelect(id === undefined ? null : String(id));
+    });
+    timeline.on("rangechanged", reportRange);
+    return () => {
+      timeline.destroy();
+      timelineRef.current = null;
+      fittedRef.current = false;
+    };
+  }, [reportRange]);
+
+  useEffect(() => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    timeline.setItems(items.map((item) => toVisItem(item, colorBy)));
+    if (selectedId && items.some((i) => i.id === selectedId)) {
+      timeline.setSelection([selectedId]);
+    }
+    if (!fittedRef.current && items.length > 0) {
+      fittedRef.current = true;
+      fitAll(false);
+    }
+    // selectedId is applied by its own effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, colorBy, fitAll]);
+
+  // Keep the selection and the view in step with the open insight: select its
+  // bar, and pan when the bar would sit under the drawer or off screen.
+  useEffect(() => {
+    const timeline = timelineRef.current;
+    const container = containerRef.current;
+    if (!timeline || !container) return;
+    const item = selectedId
+      ? items.find((i) => i.id === selectedId)
+      : undefined;
+    if (!item) {
+      timeline.setSelection([]);
+      return;
+    }
+    timeline.setSelection([item.id]);
+    const { start, end } = timeline.getWindow();
+    const width = container.clientWidth;
+    if (width === 0) return;
+    const usable = Math.max(width - rightInset, 120);
+    const msPerPx = (end.getTime() - start.getTime()) / width;
+    const startX = (item.start.getTime() - start.getTime()) / msPerPx;
+    const endX = (item.end.getTime() - start.getTime()) / msPerPx;
+    if (endX >= 0 && startX <= usable - 160) return;
+    const shift = (startX - usable * 0.3) * msPerPx;
+    timeline.setWindow(
+      new Date(start.getTime() + shift),
+      new Date(end.getTime() + shift),
+      { animation: true },
+      reportRange,
+    );
+    // Only re-pan when the selection or the drawer changes, not on every filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, rightInset]);
+
+  function zoom(factor: number) {
+    timelineRef.current?.zoomIn(factor, { animation: true }, reportRange);
+  }
+
+  const controlClass =
+    "text-ink focus-visible:outline-link flex size-8 items-center justify-center hover:bg-wash/60 focus-visible:outline-2";
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="tl-timeline h-full w-full" />
+      <div className="absolute top-14 right-4 z-10 flex items-start gap-2">
+        <button
+          type="button"
+          onClick={() => fitAll(true)}
+          className="bg-panel border-border-strong text-ink focus-visible:outline-link h-8 border px-3 text-xs font-medium focus-visible:outline-2"
+        >
+          Fit all
+        </button>
+        <div className="bg-panel border-border-strong flex flex-col border">
+          <button
+            type="button"
+            aria-label="Zoom in"
+            onClick={() => zoom(0.5)}
+            className={controlClass}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom out"
+            onClick={() => zoom(-0.5)}
+            className={controlClass}
+          >
+            −
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

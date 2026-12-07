@@ -13,6 +13,7 @@ import { ScopeBar, type ScopeChip } from "@/components/library/ScopeBar";
 import { SearchField } from "@/components/library/SearchField";
 import { SectionMenu } from "@/components/library/SectionMenu";
 import { useHighlightRetries } from "@/components/library/use-highlight-retries";
+import { useInsightStatus } from "@/components/library/use-insight-status";
 import { applyInsightStatus } from "@/lib/library/apply-insight-status";
 import {
   activeCountFor,
@@ -28,12 +29,7 @@ import {
   type SortDirection,
 } from "@/lib/library/filter";
 import { applyHighlightStatus } from "@/lib/library/retry";
-import type {
-  InsightStatus,
-  LibraryData,
-  LibraryHighlight,
-  Lens,
-} from "@/lib/library/types";
+import type { LibraryData, LibraryHighlight, Lens } from "@/lib/library/types";
 import { parseViewState, serializeViewState } from "@/lib/library/url-state";
 
 type LibraryViewProps = {
@@ -129,10 +125,12 @@ export function LibraryView({
     observer.observe(mast);
     return () => observer.disconnect();
   }, []);
-  // Insight id -> the status a hide/restore request is currently saving.
-  const inFlight = useRef(new Map<string, InsightStatus>());
   const [direction, setDirection] = useState<SortDirection>("asc");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { errors, inFlight, changeStatus } = useInsightStatus(
+    actions,
+    data,
+    setData,
+  );
 
   // Mirror state to the URL without navigating. Changing section or scope, or
   // opening the drawer from closed, pushes a history entry, so Back returns to
@@ -342,35 +340,6 @@ export function LibraryView({
           ? { ...current, insightId: null }
           : { ...current, highlightId: null },
     );
-  }
-
-  async function changeStatus(id: string, status: InsightStatus) {
-    // One request per insight at a time, so a late failure can't undo a newer change.
-    if (inFlight.current.has(id)) return;
-    // Already in the requested state (stale click): nothing to change or roll back.
-    if (data.insights.find((insight) => insight.id === id)?.status === status)
-      return;
-    inFlight.current.set(id, status);
-    const inverse: InsightStatus = status === "hidden" ? "published" : "hidden";
-    setErrors((current) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)),
-    );
-    setData((current) => applyInsightStatus(current, id, status));
-    let error: string | null = null;
-    try {
-      const result = await (status === "hidden"
-        ? actions.hideInsight(id)
-        : actions.restoreInsight(id));
-      if (!result.ok) error = result.error;
-    } catch {
-      error = "Couldn't update this insight. Try again.";
-    }
-    if (error) {
-      const message = error;
-      setData((current) => applyInsightStatus(current, id, inverse));
-      setErrors((current) => ({ ...current, [id]: message }));
-    }
-    inFlight.current.delete(id);
   }
 
   const retryStateFor = useHighlightRetries({
