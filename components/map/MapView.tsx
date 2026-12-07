@@ -35,6 +35,7 @@ type MapViewProps = {
 };
 
 const DRAWER_WIDTH = 400;
+const NO_TYPES: InsightType[] = [];
 
 /** Parses the URL, dropping ids that aren't in this library (stale or foreign links). */
 function restoreView(search: string, data: LibraryData): MapViewState {
@@ -89,6 +90,8 @@ export function MapView({
     () => Object.fromEntries(data.books.map((book) => [book.id, book])),
     [data.books],
   );
+  // The type toggles only show in Type mode, so they only apply there.
+  const typesOff = colorBy === "type" ? hiddenTypes : NO_TYPES;
   const visible = useMemo(
     () =>
       filterInsights(
@@ -96,8 +99,8 @@ export function MapView({
         q,
         {},
         { showHidden: false, direction: "asc", filter },
-      ).filter((insight) => !hiddenTypes.includes(insight.type)),
-    [data.insights, q, filter, hiddenTypes],
+      ).filter((insight) => !typesOff.includes(insight.type)),
+    [data.insights, q, filter, typesOff],
   );
   const items = useMemo(
     () => toTimelineItems(visible, booksById),

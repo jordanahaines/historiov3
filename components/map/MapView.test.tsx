@@ -147,7 +147,15 @@ describe("MapView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Book" }));
     expect(timeline.dataset.color).toBe("book");
     expect(screen.queryByRole("button", { name: "Event" })).toBeNull();
-    expect(window.location.search).toBe("?color=book");
+  });
+
+  it("applies type toggles only in Type mode", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Event" }));
+    expect(bars()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    expect(bars()).toHaveLength(2);
+    expect(window.location.search).toBe("?color=book&off=event");
   });
 
   it("opens the insight drawer from a bar and closes it with Escape", () => {

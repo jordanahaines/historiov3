@@ -50,10 +50,17 @@ const FIT_LABEL_ROOM = 0.1;
 // vis passes a moment object (typed as Date) to the label functions.
 type MomentLike = { year(): number; format(pattern: string): string };
 
+const MINOR_FORMATS: Record<string, string> = {
+  month: "MMM",
+  week: "w",
+  weekday: "ddd D",
+  day: "D",
+};
+
 function minorLabel(date: Date, scale: string): string {
   const m = date as unknown as MomentLike;
   if (scale === "year") return formatAxisYear(m.year());
-  return m.format(scale === "month" ? "MMM" : scale === "day" ? "D" : "HH:mm");
+  return m.format(MINOR_FORMATS[scale] ?? "HH:mm");
 }
 
 function majorLabel(date: Date, scale: string): string {
