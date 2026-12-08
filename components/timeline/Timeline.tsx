@@ -46,6 +46,19 @@ const ZOOM_MAX_MS = 1000 * 60 * 60 * 24 * 365.25 * 12000;
 const FIT_PADDING = 0.04;
 // Extra room on the right of the fit so the last bars' labels are readable.
 const FIT_LABEL_ROOM = 0.1;
+// A drag shorter than this (px) is a click, not a zoom selection.
+const DRAG_MIN_PX = 6;
+
+/** The padded extent of the items: the fit window, and the limit of panning/zooming. */
+function itemBounds(list: TimelineItem[]): { start: Date; end: Date } {
+  const first = list.length ? Math.min(...list.map((i) => i.startYear)) : -3000;
+  const last = list.length ? Math.max(...list.map((i) => i.endYear)) : 2000;
+  const span = Math.max(last - first, 10);
+  return {
+    start: yearToDate(first - span * FIT_PADDING),
+    end: yearToDate(last + span * (FIT_PADDING + FIT_LABEL_ROOM)),
+  };
+}
 
 // vis passes a moment object (typed as Date) to the label functions.
 type MomentLike = { year(): number; format(pattern: string): string };
@@ -135,6 +148,8 @@ export function Timeline({
   onRangeChange,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<VisTimeline | null>(null);
   const fittedRef = useRef(false);
   const itemsRef = useRef(items);
@@ -159,17 +174,8 @@ export function Timeline({
       const timeline = timelineRef.current;
       const list = itemsRef.current;
       if (!timeline) return;
-      const first = list.length
-        ? Math.min(...list.map((i) => i.startYear))
-        : -3000;
-      const last = list.length ? Math.max(...list.map((i) => i.endYear)) : 2000;
-      const span = Math.max(last - first, 10);
-      timeline.setWindow(
-        yearToDate(first - span * FIT_PADDING),
-        yearToDate(last + span * (FIT_PADDING + FIT_LABEL_ROOM)),
-        { animation },
-        reportRange,
-      );
+      const { start, end } = itemBounds(list);
+      timeline.setWindow(start, end, { animation }, reportRange);
     },
     [reportRange],
   );
@@ -186,6 +192,9 @@ export function Timeline({
       selectable: true,
       multiselect: false,
       verticalScroll: true,
+      // Mostly-horizontal wheel/trackpad gestures pan the time range; vertical
+      // ones still scroll the stacked bars (and ctrl+wheel/pinch zooms).
+      horizontalScroll: true,
       zoomKey: "ctrlKey",
       zoomMin: ZOOM_MIN_MS,
       zoomMax: ZOOM_MAX_MS,
@@ -200,7 +209,96 @@ export function Timeline({
       handlers.current.onSelect(id === undefined ? null : String(id));
     });
     timeline.on("rangechanged", reportRange);
+
+    // Dragging the background selects a span and zooms to it, instead of
+    // panning. vis listens below the container, so swallowing the mouse-down
+    // in the capture phase keeps it from starting a pan. Bars are left alone
+    // so they stay clickable.
+    const centerPanel = () =>
+      container.querySelector<HTMLElement>(".vis-panel.vis-center");
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.button !== 0) return;
+      const target = event.target as Element;
+      if (target.closest(".vis-item")) return;
+      const panel = centerPanel();
+      const wrapper = wrapperRef.current;
+      const box = selectionRef.current;
+      if (!panel || !wrapper || !box) return;
+      event.stopPropagation();
+      event.preventDefault();
+
+      const panelRect = panel.getBoundingClientRect();
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const clampX = (x: number) =>
+        Math.min(Math.max(x, panelRect.left), panelRect.right);
+      const originX = clampX(event.clientX);
+      let currentX = originX;
+
+      const paint = () => {
+        const left = Math.min(originX, currentX);
+        box.style.display = "block";
+        box.style.left = `${left - wrapperRect.left}px`;
+        box.style.width = `${Math.abs(currentX - originX)}px`;
+        box.style.top = `${panelRect.top - wrapperRect.top}px`;
+        box.style.height = `${panelRect.height}px`;
+      };
+      const onMove = (e: PointerEvent) => {
+        currentX = clampX(e.clientX);
+        paint();
+      };
+      const finish = (e: PointerEvent) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        box.style.display = "none";
+        currentX = clampX(e.clientX);
+        if (Math.abs(currentX - originX) < DRAG_MIN_PX) {
+          // A plain click on the background clears the selection.
+          timeline.setSelection([]);
+          handlers.current.onSelect(null);
+          return;
+        }
+        const { start, end } = timeline.getWindow();
+        const msPerPx = (end.getTime() - start.getTime()) / panelRect.width;
+        const toTime = (x: number) =>
+          start.getTime() + (x - panelRect.left) * msPerPx;
+        let from = toTime(Math.min(originX, currentX));
+        let to = toTime(Math.max(originX, currentX));
+        if (to - from < ZOOM_MIN_MS) {
+          const mid = (from + to) / 2;
+          from = mid - ZOOM_MIN_MS / 2;
+          to = mid + ZOOM_MIN_MS / 2;
+        }
+        timeline.setWindow(
+          new Date(from),
+          new Date(to),
+          { animation: true },
+          reportRange,
+        );
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    };
+    // vis may also listen for mouse events when pointer events are absent.
+    const blockMouseDown = (event: MouseEvent) => {
+      if ((event.target as Element).closest(".vis-item")) return;
+      event.stopPropagation();
+    };
+    // A horizontal swipe pans the timeline; stop the browser reading it as
+    // back/forward navigation. vis still receives the event.
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        event.preventDefault();
+      }
+    };
+    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("pointerdown", onPointerDown, true);
+    container.addEventListener("mousedown", blockMouseDown, true);
     return () => {
+      container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("pointerdown", onPointerDown, true);
+      container.removeEventListener("mousedown", blockMouseDown, true);
       timeline.destroy();
       timelineRef.current = null;
       fittedRef.current = false;
@@ -211,6 +309,11 @@ export function Timeline({
     const timeline = timelineRef.current;
     if (!timeline) return;
     timeline.setItems(items.map((item) => toVisItem(item, colorBy)));
+    // Nothing to see before the first event or after the last: stop panning there.
+    if (items.length > 0) {
+      const { start, end } = itemBounds(items);
+      timeline.setOptions({ min: start, max: end });
+    }
     if (selectedId && items.some((i) => i.id === selectedId)) {
       timeline.setSelection([selectedId]);
     }
@@ -263,8 +366,13 @@ export function Timeline({
     "text-ink focus-visible:outline-link flex size-8 items-center justify-center hover:bg-wash/60 focus-visible:outline-2";
 
   return (
-    <div className="relative h-full w-full">
+    <div ref={wrapperRef} className="relative h-full w-full">
       <div ref={containerRef} className="tl-timeline h-full w-full" />
+      <div
+        ref={selectionRef}
+        aria-hidden
+        className="bg-link/15 border-link pointer-events-none absolute z-10 hidden border-x"
+      />
       <div className="absolute top-14 right-4 z-10 flex items-start gap-2">
         <button
           type="button"
