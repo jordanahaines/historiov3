@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "app/.well-known/workflow/**",
     ".workflow-data/**",
     ".workflow-vitest/**",
+    // MapLibre worker copied from node_modules (scripts/copy-maplibre-worker.mjs).
+    "public/vendor/**",
   ]),
 ]);
 

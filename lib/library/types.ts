@@ -43,6 +43,8 @@ export type LibraryInsight = {
   aliases: string[];
   description: string | null;
   locationName: string | null;
+  /** The insight's point on the map; null when it has none (or a non-point area). */
+  location: { lng: number; lat: number } | null;
   period: PeriodParts;
   highlightCount: number;
   highlightIds: string[];

@@ -14,7 +14,20 @@ export const INSIGHT_TYPES: readonly InsightType[] = [
   "concept",
 ];
 
+/** Which of the Map | Split | Timeline views is showing. */
+export type MapViewMode = "map" | "split" | "timeline";
+
+export const VIEW_MODES: readonly MapViewMode[] = ["map", "split", "timeline"];
+
+/** The map camera kept in the URL so a shared link restores it. */
+export type MapCamera = { lat: number; lng: number; zoom: number };
+
 export type MapViewState = {
+  view: MapViewMode;
+  /** Split view: each view filters the other by what it shows. */
+  link: boolean;
+  /** The map's own camera; null until the user has moved it. */
+  camera: MapCamera | null;
   q: string;
   filter: FilterState;
   colorBy: ColorBy;
@@ -25,6 +38,9 @@ export type MapViewState = {
 };
 
 export const DEFAULT_MAP_VIEW: MapViewState = {
+  view: "timeline",
+  link: true,
+  camera: null,
   q: "",
   filter: EMPTY_FILTER,
   colorBy: "type",
@@ -32,13 +48,28 @@ export const DEFAULT_MAP_VIEW: MapViewState = {
   insightId: null,
 };
 
-/** Restores a view from `?q=&filter=&color=&off=&insight=`. Unknown input is ignored. */
+function parseCamera(value: string | null): MapCamera | null {
+  if (!value) return null;
+  const parts = value.split(",").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [lat, lng, zoom] = parts as [number, number, number];
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || zoom < 0 || zoom > 24) {
+    return null;
+  }
+  return { lat, lng, zoom };
+}
+
+/** Restores a view from `?view=&link=&map=&q=&filter=&color=&off=&insight=`. Unknown input is ignored. */
 export function parseMapView(search: string): MapViewState {
   const params = new URLSearchParams(search);
   const off = (params.get("off") ?? "")
     .split(",")
     .filter((t): t is InsightType => INSIGHT_TYPES.includes(t as InsightType));
+  const view = params.get("view");
   return {
+    view: VIEW_MODES.find((mode) => mode === view) ?? DEFAULT_MAP_VIEW.view,
+    link: params.get("link") !== "0",
+    camera: parseCamera(params.get("map")),
     q: params.get("q") ?? "",
     filter: parseFilter(params.get("filter"), "insights"),
     colorBy: params.get("color") === "book" ? "book" : "type",
@@ -50,6 +81,12 @@ export function parseMapView(search: string): MapViewState {
 /** The query string (no leading "?"); defaults are omitted. */
 export function serializeMapView(state: MapViewState): string {
   const params = new URLSearchParams();
+  if (state.view !== DEFAULT_MAP_VIEW.view) params.set("view", state.view);
+  if (!state.link) params.set("link", "0");
+  if (state.camera) {
+    const { lat, lng, zoom } = state.camera;
+    params.set("map", `${lat.toFixed(4)},${lng.toFixed(4)},${zoom.toFixed(2)}`);
+  }
   if (state.q) params.set("q", state.q);
   const filter = serializeFilter("insights", state.filter);
   if (filter) params.set("filter", filter);

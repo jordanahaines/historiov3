@@ -26,6 +26,14 @@ type TimelineProps = {
   onSelect: (id: string | null) => void;
   /** Called after the user pans or zooms, and once after the first fit. */
   onRangeChange?: (range: VisibleRange) => void;
+  /**
+   * What "fit all", the panning limits and the first view frame. Defaults to
+   * `items`; the split view passes the unfiltered set so that filtering by the
+   * map never moves the timeline.
+   */
+  fitItems?: TimelineItem[];
+  /** Changing this re-fits to everything (the split view's Reset). */
+  resetKey?: number;
 };
 
 type VisItem = {
@@ -159,16 +167,18 @@ export function Timeline({
   rightInset = 0,
   onSelect,
   onRangeChange,
+  fitItems,
+  resetKey = 0,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<VisTimeline | null>(null);
   const fittedRef = useRef(false);
-  const itemsRef = useRef(items);
+  const itemsRef = useRef(fitItems ?? items);
   const handlers = useRef({ onSelect, onRangeChange });
   useEffect(() => {
-    itemsRef.current = items;
+    itemsRef.current = fitItems ?? items;
     handlers.current = { onSelect, onRangeChange };
   });
 
@@ -351,7 +361,8 @@ export function Timeline({
   useEffect(() => {
     const timeline = timelineRef.current;
     if (!timeline) return;
-    const bounds = itemBounds(items);
+    const basis = fitItems ?? items;
+    const bounds = itemBounds(basis);
     const lanes = assignLanes(
       items,
       dateToYear(bounds.start),
@@ -373,20 +384,20 @@ export function Timeline({
       items.map((item) => toVisItem(item, colorBy, lanes.get(item.id) ?? 0)),
     );
     // Nothing to see before the first event or after the last: stop panning there.
-    if (items.length > 0) {
-      const { start, end } = itemBounds(items);
+    if (basis.length > 0) {
+      const { start, end } = itemBounds(basis);
       timeline.setOptions({ min: start, max: end });
     }
     if (selectedId && items.some((i) => i.id === selectedId)) {
       timeline.setSelection([selectedId]);
     }
-    if (!fittedRef.current && items.length > 0) {
+    if (!fittedRef.current && basis.length > 0) {
       fittedRef.current = true;
       fitAll(false);
     }
     // selectedId is applied by its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, colorBy, fitAll]);
+  }, [items, fitItems, colorBy, fitAll]);
 
   // Keep the selection and the view in step with the open insight: select its
   // bar, and pan when the bar would sit under the drawer or off screen.
@@ -420,6 +431,13 @@ export function Timeline({
     // Only re-pan when the selection or the drawer changes, not on every filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, rightInset]);
+
+  const lastResetKey = useRef(resetKey);
+  useEffect(() => {
+    if (resetKey === lastResetKey.current) return;
+    lastResetKey.current = resetKey;
+    fitAll(true);
+  }, [resetKey, fitAll]);
 
   function zoom(factor: number) {
     // vis rejects a negative factor, so zooming out is its own call.

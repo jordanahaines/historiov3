@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import { parsePointLocation } from "@/lib/map/geometry";
 import type {
   HighlightStatus,
   InsightStatus,
@@ -108,6 +109,7 @@ async function loadInsights(viewerId: string): Promise<LibraryInsight[]> {
     aliases: string[];
     description: string | null;
     location_name: string | null;
+    location: unknown;
     starts_year: number;
     starts_month: number | null;
     starts_day: number | null;
@@ -126,7 +128,7 @@ async function loadInsights(viewerId: string): Promise<LibraryInsight[]> {
         on ub.user_id = h.user_id and ub.book_id = h.book_id and ub.status = 'active'
     )
     select i.id, i.type, i.status, i.title, to_json(i.aliases) as aliases,
-      i.description, i.location_name,
+      i.description, i.location_name, ST_AsGeoJSON(i.location)::json as location,
       i.starts_year, i.starts_month, i.starts_day,
       i.ends_year, i.ends_month, i.ends_day,
       count(distinct l.highlight_id)::int as highlight_count,
@@ -145,6 +147,7 @@ async function loadInsights(viewerId: string): Promise<LibraryInsight[]> {
     aliases: row.aliases,
     description: row.description,
     locationName: row.location_name,
+    location: parsePointLocation(row.location),
     period: {
       startsYear: row.starts_year,
       startsMonth: row.starts_month,

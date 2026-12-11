@@ -39,4 +39,29 @@ describe("map view URL state", () => {
     );
     expect(parsed.filter.conditions).toHaveLength(1);
   });
+
+  it("round-trips the view, link and map camera", () => {
+    const state = {
+      ...DEFAULT_MAP_VIEW,
+      view: "split" as const,
+      link: false,
+      camera: { lat: 41.0082, lng: 28.9784, zoom: 4.5 },
+    };
+    const query = serializeMapView(state);
+    expect(query).toContain("view=split");
+    expect(query).toContain("link=0");
+    expect(parseMapView(query)).toEqual(state);
+  });
+
+  it("omits the default view and link, and ignores a bad view or camera", () => {
+    expect(serializeMapView({ ...DEFAULT_MAP_VIEW, view: "timeline" })).toBe(
+      "",
+    );
+    const parsed = parseMapView("view=globe&map=abc&link=1");
+    expect(parsed.view).toBe("timeline");
+    expect(parsed.camera).toBeNull();
+    expect(parsed.link).toBe(true);
+    expect(parseMapView("map=95,0,3").camera).toBeNull();
+    expect(parseMapView("map=10,20").camera).toBeNull();
+  });
 });

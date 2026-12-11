@@ -70,6 +70,7 @@ export function makeLibrary(): LibraryData {
         aliases: ["Conquest of Constantinople"],
         description: "The Ottoman capture of the Byzantine capital.",
         locationName: "Istanbul",
+        location: { lng: 28.97836, lat: 41.00824 },
         period: {
           startsYear: 1453,
           startsMonth: 5,
@@ -90,6 +91,7 @@ export function makeLibrary(): LibraryData {
         aliases: [],
         description: "Julius Caesar is stabbed in the Senate.",
         locationName: "Rome",
+        location: { lng: 12.4964, lat: 41.9028 },
         period: {
           startsYear: -43,
           startsMonth: 3,
@@ -110,6 +112,7 @@ export function makeLibrary(): LibraryData {
         aliases: [],
         description: null,
         locationName: null,
+        location: null,
         period: {
           startsYear: -200,
           startsMonth: null,
