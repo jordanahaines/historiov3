@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Timeline as VisTimeline } from "vis-timeline/standalone";
 import "vis-timeline/styles/vis-timeline-graph2d.min.css";
 
@@ -172,10 +172,18 @@ export function Timeline({
     handlers.current = { onSelect, onRangeChange };
   });
 
+  // True when the view already spans every item, so there is nothing to zoom out to.
+  const [fullyZoomedOut, setFullyZoomedOut] = useState(true);
+
   const reportRange = useCallback(() => {
     const timeline = timelineRef.current;
     if (!timeline) return;
     const { start, end } = timeline.getWindow();
+    const bounds = itemBounds(itemsRef.current);
+    setFullyZoomedOut(
+      end.getTime() - start.getTime() >=
+        (bounds.end.getTime() - bounds.start.getTime()) * 0.999,
+    );
     handlers.current.onRangeChange?.({
       startYear: dateToYear(start),
       endYear: dateToYear(end),
@@ -240,7 +248,10 @@ export function Timeline({
       event.stopPropagation();
       event.preventDefault();
 
+      // Horizontal extent is the plot area; the band covers the axis too, and a
+      // drag may start on the axis as well as on the background.
       const panelRect = panel.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
       const wrapperRect = wrapper.getBoundingClientRect();
       const clampX = (x: number) =>
         Math.min(Math.max(x, panelRect.left), panelRect.right);
@@ -252,18 +263,30 @@ export function Timeline({
         box.style.display = "block";
         box.style.left = `${left - wrapperRect.left}px`;
         box.style.width = `${Math.abs(currentX - originX)}px`;
-        box.style.top = `${panelRect.top - wrapperRect.top}px`;
-        box.style.height = `${panelRect.height}px`;
+        box.style.top = `${containerRect.top - wrapperRect.top}px`;
+        box.style.height = `${containerRect.height}px`;
       };
       const onMove = (e: PointerEvent) => {
         currentX = clampX(e.clientX);
         paint();
       };
-      const finish = (e: PointerEvent) => {
+      const stopDragging = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", finish);
+        window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("keydown", onKey, true);
         box.style.display = "none";
+      };
+      // Escape (or a cancelled pointer) abandons the drag without zooming.
+      const cancel = () => stopDragging();
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      };
+      const finish = (e: PointerEvent) => {
+        stopDragging();
         currentX = clampX(e.clientX);
         if (Math.abs(currentX - originX) < DRAG_MIN_PX) {
           // A plain click on the background clears the selection.
@@ -291,7 +314,8 @@ export function Timeline({
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", finish);
-      window.addEventListener("pointercancel", finish);
+      window.addEventListener("pointercancel", cancel);
+      window.addEventListener("keydown", onKey, true);
     };
     // vis may also listen for mouse events when pointer events are absent.
     const blockMouseDown = (event: MouseEvent) => {
@@ -398,7 +422,10 @@ export function Timeline({
   }, [selectedId, rightInset]);
 
   function zoom(factor: number) {
-    timelineRef.current?.zoomIn(factor, { animation: true }, reportRange);
+    // vis rejects a negative factor, so zooming out is its own call.
+    const timeline = timelineRef.current;
+    if (factor > 0) timeline?.zoomIn(factor, { animation: true }, reportRange);
+    else timeline?.zoomOut(-factor, { animation: true }, reportRange);
   }
 
   const controlClass =
@@ -433,7 +460,8 @@ export function Timeline({
             type="button"
             aria-label="Zoom out"
             onClick={() => zoom(-0.5)}
-            className={controlClass}
+            disabled={fullyZoomedOut}
+            className={`${controlClass} disabled:opacity-40 disabled:hover:bg-transparent`}
           >
             −
           </button>

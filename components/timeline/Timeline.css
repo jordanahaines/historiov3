@@ -102,7 +102,8 @@
 
 /* Dragging selects a span to zoom to (see Timeline.tsx), so the background is not a "grab" surface. */
 .tl-timeline .vis-panel.vis-center,
-.tl-timeline .vis-panel.vis-center .vis-content {
+.tl-timeline .vis-panel.vis-center .vis-content,
+.tl-timeline .vis-panel.vis-top {
   cursor: crosshair;
 }
 
