@@ -110,3 +110,11 @@
 .tl-timeline.vis-timeline {
   overscroll-behavior: contain;
 }
+
+/* Rows are fixed lanes (see lib/timeline/lanes.ts), so hide the group labels
+   (visibility, not display: their height keeps empty rows from collapsing). */
+
+.tl-timeline .vis-panel.vis-left,
+.tl-timeline .vis-labelset {
+  visibility: hidden;
+}

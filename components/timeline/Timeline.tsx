@@ -5,6 +5,7 @@ import { Timeline as VisTimeline } from "vis-timeline/standalone";
 import "vis-timeline/styles/vis-timeline-graph2d.min.css";
 
 import "./Timeline.css";
+import { assignLanes } from "@/lib/timeline/lanes";
 import {
   dateToYear,
   formatAxisYear,
@@ -38,6 +39,8 @@ type VisItem = {
   /** vis requires `content`; the template renders the real markup. */
   content: string;
   label: string;
+  /** Fixed row, so bars don't change rows as the view pans. */
+  group: number;
   cover: { src: string | null; color: string } | null;
 };
 
@@ -46,6 +49,11 @@ const ZOOM_MAX_MS = 1000 * 60 * 60 * 24 * 365.25 * 12000;
 const FIT_PADDING = 0.04;
 // Extra room on the right of the fit so the last bars' labels are readable.
 const FIT_LABEL_ROOM = 0.1;
+/** Height of one lane: the bar plus the vertical margins around it. */
+function laneHeight(colorBy: ColorBy): number {
+  return (colorBy === "book" ? 24 : 16) + 8;
+}
+
 // A drag shorter than this (px) is a click, not a zoom selection.
 const DRAG_MIN_PX = 6;
 
@@ -90,7 +98,11 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function toVisItem(item: TimelineItem, colorBy: ColorBy): VisItem {
+function toVisItem(
+  item: TimelineItem,
+  colorBy: ColorBy,
+  lane: number,
+): VisItem {
   const color = itemColor(item, colorBy);
   const tooltip = escapeHtml(
     item.book ? `${item.title} · ${item.book.title}` : item.title,
@@ -104,6 +116,7 @@ function toVisItem(item: TimelineItem, colorBy: ColorBy): VisItem {
     title: tooltip,
     content: item.title,
     label: item.title,
+    group: lane,
     cover:
       colorBy === "book" && item.book
         ? { src: item.book.coverImageUrl, color }
@@ -187,7 +200,7 @@ export function Timeline({
       height: "100%",
       orientation: { axis: "top", item: "top" },
       align: "left",
-      stack: true,
+      stack: false,
       showCurrentTime: false,
       selectable: true,
       multiselect: false,
@@ -285,18 +298,24 @@ export function Timeline({
       if ((event.target as Element).closest(".vis-item")) return;
       event.stopPropagation();
     };
-    // A horizontal swipe pans the timeline; stop the browser reading it as
-    // back/forward navigation. vis still receives the event.
+    // A horizontal swipe pans the timeline; never let the browser read it as
+    // back/forward navigation. The listener is on the window (vis still gets
+    // the event first) and the root overscroll setting covers Chrome's
+    // history gesture, which preventDefault can miss.
     const onWheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
         event.preventDefault();
       }
     };
-    container.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("wheel", onWheel, { passive: false });
+    const root = document.documentElement;
+    const previousOverscroll = root.style.overscrollBehaviorX;
+    root.style.overscrollBehaviorX = "none";
     container.addEventListener("pointerdown", onPointerDown, true);
     container.addEventListener("mousedown", blockMouseDown, true);
     return () => {
-      container.removeEventListener("wheel", onWheel);
+      window.removeEventListener("wheel", onWheel);
+      root.style.overscrollBehaviorX = previousOverscroll;
       container.removeEventListener("pointerdown", onPointerDown, true);
       container.removeEventListener("mousedown", blockMouseDown, true);
       timeline.destroy();
@@ -308,7 +327,27 @@ export function Timeline({
   useEffect(() => {
     const timeline = timelineRef.current;
     if (!timeline) return;
-    timeline.setItems(items.map((item) => toVisItem(item, colorBy)));
+    const bounds = itemBounds(items);
+    const lanes = assignLanes(
+      items,
+      dateToYear(bounds.start),
+      dateToYear(bounds.end),
+      containerRef.current?.clientWidth || 1200,
+    );
+    const laneCount = Math.max(0, ...lanes.values()) + 1;
+    // vis collapses a group with no visible bars to its label's height, which
+    // made rows shift while panning. Giving every group a label as tall as a
+    // row (bar + margins, less the label's 10px padding) keeps them constant.
+    timeline.setGroups(
+      Array.from({ length: laneCount }, (_, id) => {
+        const spacer = document.createElement("div");
+        spacer.style.cssText = `width:1px;height:${laneHeight(colorBy) - 10}px`;
+        return { id, content: spacer };
+      }),
+    );
+    timeline.setItems(
+      items.map((item) => toVisItem(item, colorBy, lanes.get(item.id) ?? 0)),
+    );
     // Nothing to see before the first event or after the last: stop panning there.
     if (items.length > 0) {
       const { start, end } = itemBounds(items);
