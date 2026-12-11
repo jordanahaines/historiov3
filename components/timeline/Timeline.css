@@ -1,0 +1,121 @@
+/* vis-timeline restyled to the Historio tokens (design.md): flat, hairlines, sharp corners. */
+.tl-timeline.vis-timeline {
+  border: 0;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--color-ink);
+}
+
+.tl-timeline .vis-panel.vis-top,
+.tl-timeline .vis-panel.vis-center,
+.tl-timeline .vis-panel.vis-bottom,
+.tl-timeline .vis-panel.vis-left,
+.tl-timeline .vis-panel.vis-right {
+  border-color: var(--color-border);
+}
+
+.tl-timeline .vis-time-axis {
+  background: var(--color-panel);
+}
+
+.tl-timeline .vis-time-axis .vis-text {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  padding-left: 5px;
+}
+
+.tl-timeline .vis-time-axis .vis-grid.vis-minor,
+.tl-timeline .vis-time-axis .vis-grid.vis-major {
+  border-color: var(--color-border);
+}
+
+/* A bar spans the insight's period; its label sits just past the right end. */
+.tl-timeline .vis-item.tl-bar {
+  height: 16px;
+  min-width: 9px;
+  border: 0;
+  border-radius: 0;
+  container-type: inline-size;
+  cursor: pointer;
+}
+
+.tl-timeline .vis-item.tl-bar.tl-book {
+  height: 24px;
+}
+
+.tl-timeline .vis-item.tl-bar.vis-selected {
+  border: 0;
+  outline: 2px solid var(--color-ink);
+  z-index: 2;
+}
+
+.tl-timeline .vis-item.tl-bar .vis-item-overflow {
+  overflow: visible;
+}
+
+.tl-timeline .vis-item.tl-bar .vis-item-content {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  padding: 0 0 0 8px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--color-ink);
+}
+
+.tl-timeline .vis-item.tl-book .vis-item-content {
+  line-height: 24px;
+}
+
+.tl-timeline .vis-item.tl-bar.vis-selected .tl-label {
+  font-weight: 600;
+}
+
+/* The book cover sits at the start of the bar, only once the bar is wide
+   enough to hold it (so many bars show it only after zooming in). */
+.tl-timeline .tl-cover {
+  display: none;
+  position: absolute;
+  top: 1px;
+  left: calc(-100cqw - 8px + 1px);
+  width: 16px;
+  height: 22px;
+  object-fit: cover;
+}
+
+@container (min-width: 20px) {
+  .tl-timeline .tl-cover {
+    display: block;
+  }
+}
+
+.tl-timeline .vis-tooltip {
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  box-shadow: none;
+}
+
+/* Dragging selects a span to zoom to (see Timeline.tsx), so the background is not a "grab" surface. */
+.tl-timeline .vis-panel.vis-center,
+.tl-timeline .vis-panel.vis-center .vis-content,
+.tl-timeline .vis-panel.vis-top {
+  cursor: crosshair;
+}
+
+/* Don't let a horizontal swipe fall through to browser back/forward. */
+.tl-timeline.vis-timeline {
+  overscroll-behavior: contain;
+}
+
+/* Rows are fixed lanes (see lib/timeline/lanes.ts), so hide the group labels
+   (visibility, not display: their height keeps empty rows from collapsing). */
+
+.tl-timeline .vis-panel.vis-left,
+.tl-timeline .vis-labelset {
+  visibility: hidden;
+}
