@@ -347,7 +347,12 @@ export function Timeline({
     root.style.overscrollBehaviorX = "none";
     container.addEventListener("pointerdown", onPointerDown, true);
     container.addEventListener("mousedown", blockMouseDown, true);
+    // vis only polls for size changes; redraw right away so dragging the split
+    // divider resizes the timeline smoothly.
+    const resizeObserver = new ResizeObserver(() => timeline.redraw());
+    resizeObserver.observe(container);
     return () => {
+      resizeObserver.disconnect();
       window.removeEventListener("wheel", onWheel);
       root.style.overscrollBehaviorX = previousOverscroll;
       container.removeEventListener("pointerdown", onPointerDown, true);
@@ -370,6 +375,14 @@ export function Timeline({
       containerRef.current?.clientWidth || 1200,
     );
     const laneCount = Math.max(0, ...lanes.values()) + 1;
+    // Replacing the groups and items makes vis jump back to the top, which a
+    // click does when it changes the open insight (linked views re-filter around
+    // it). vis has no public vertical-scroll API, so use its internal pair.
+    const scrollable = timeline as unknown as {
+      _getScrollTop: () => number;
+      _setScrollTop: (top: number) => number;
+    };
+    const scrollTop = scrollable._getScrollTop();
     // vis collapses a group with no visible bars to its label's height, which
     // made rows shift while panning. Giving every group a label as tall as a
     // row (bar + margins, less the label's 10px padding) keeps them constant.
@@ -387,6 +400,11 @@ export function Timeline({
     if (basis.length > 0) {
       const { start, end } = itemBounds(basis);
       timeline.setOptions({ min: start, max: end });
+    }
+    if (scrollTop !== 0) {
+      // Lay out the new rows first so the restored offset isn't clamped to stale heights.
+      timeline.redraw();
+      scrollable._setScrollTop(scrollTop);
     }
     if (selectedId && items.some((i) => i.id === selectedId)) {
       timeline.setSelection([selectedId]);

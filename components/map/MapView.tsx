@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ColorByToggle } from "@/components/map/ColorByToggle";
 import { LibraryMap, type SelectedPin } from "@/components/map/LibraryMap";
 import { LinkViewsToggle } from "@/components/map/LinkViewsToggle";
 import { PanelFooter } from "@/components/map/PanelFooter";
+import { SplitDivider } from "@/components/map/SplitDivider";
 import { TypeToggles } from "@/components/map/TypeToggles";
 import { ViewToggle } from "@/components/map/ViewToggle";
 import { FilterPopover } from "@/components/library/filter/FilterPopover";
@@ -49,7 +50,9 @@ type MapViewProps = {
 
 const DRAWER_WIDTH = 400;
 const NO_TYPES: InsightType[] = [];
-const SPLIT_TIMELINE_WIDTH = "min(560px, 45%)";
+const SPLIT_TIMELINE_DEFAULT = 0.4;
+const SPLIT_TIMELINE_MIN = 0.2;
+const SPLIT_TIMELINE_MAX = 0.8;
 
 /** Parses the URL, dropping ids that aren't in this library (stale or foreign links). */
 function restoreView(search: string, data: LibraryData): MapViewState {
@@ -91,6 +94,8 @@ export function MapView({
   const [range, setRange] = useState<VisibleRange | null>(null);
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  const [timelineShare, setTimelineShare] = useState(SPLIT_TIMELINE_DEFAULT);
+  const splitRef = useRef<HTMLDivElement>(null);
   const { errors, changeStatus } = useInsightStatus(actions, data, setData);
 
   useEffect(() => {
@@ -304,9 +309,11 @@ export function MapView({
   const timelinePanel = showTimeline ? (
     <div
       className={`flex min-h-0 min-w-0 flex-col ${
-        view === "split" ? "border-border border-l" : "flex-1"
+        view === "split" ? "" : "flex-1"
       }`}
-      style={view === "split" ? { width: SPLIT_TIMELINE_WIDTH } : undefined}
+      style={
+        view === "split" ? { width: `${timelineShare * 100}%` } : undefined
+      }
     >
       <div className="relative min-h-0 flex-1">
         <Timeline
@@ -404,8 +411,17 @@ export function MapView({
           </button>
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1">
+      <div ref={splitRef} className="flex min-h-0 flex-1">
         {mapPanel}
+        {view === "split" ? (
+          <SplitDivider
+            value={timelineShare}
+            min={SPLIT_TIMELINE_MIN}
+            max={SPLIT_TIMELINE_MAX}
+            containerRef={splitRef}
+            onChange={setTimelineShare}
+          />
+        ) : null}
         {timelinePanel}
       </div>
       {drawerInsight ? (

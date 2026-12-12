@@ -56,9 +56,17 @@ describe("filterByBounds", () => {
 
   it("drops and counts insights with no location", () => {
     const nowhere = { ...caesar, id: "i-none", location: null };
-    const result = filterByBounds([fall, nowhere], europeEast, null);
+    const result = filterByBounds([fall, caesar, nowhere], europeEast, null);
     expect(result.insights.map((i) => i.id)).toEqual(["i-fall"]);
     expect(result.unlocated).toBe(1);
+  });
+
+  it("filters nothing when the box already holds every located insight", () => {
+    const nowhere = { ...caesar, id: "i-none", location: null };
+    const list = [fall, nowhere];
+    const result = filterByBounds(list, europeEast, null);
+    expect(result.insights).toBe(list);
+    expect(result.unlocated).toBe(0);
   });
 
   it("keeps a point on the edge and the open insight", () => {
