@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { DrawerHighlight } from "@/components/library/DrawerHighlight";
 import { DrawerPanel } from "@/components/library/DrawerPanel";
@@ -21,6 +21,8 @@ type InsightDrawerProps = {
   /** Books by id, for each highlight's thumbnail. */
   books: Record<string, LibraryBook>;
   error?: string;
+  /** Extra actions under the highlights, e.g. "Open in Library" on the Map page. */
+  actions?: ReactNode;
   onClose: () => void;
   onHide: (id: string) => void;
   onRestore: (id: string) => void;
@@ -37,6 +39,7 @@ export function InsightDrawer({
   highlights,
   books,
   error,
+  actions,
   onClose,
   onHide,
   onRestore,
@@ -118,6 +121,7 @@ export function InsightDrawer({
             </ul>
           </section>
         ) : null}
+        {actions ? <div className="shrink-0">{actions}</div> : null}
       </div>
     </DrawerPanel>
   );

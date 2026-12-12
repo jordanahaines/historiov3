@@ -4,17 +4,17 @@ type BookCoverProps = {
   bookId: string;
   title: string;
   src: string | null;
-  /** "medium" is 36×52 (highlight drawer); "small" is a 16×22 thumbnail with no title text (insight drawer). */
+  /** "medium" is 36×52 (highlight drawer); "small" is a 32×44 thumbnail with no title text (insight drawer). */
   size?: "default" | "medium" | "small";
 };
 
 const BOX = {
   default: { w: 44, h: 64, cls: "h-16 w-11", text: "text-[8px]" },
   medium: { w: 36, h: 52, cls: "h-[52px] w-9", text: "text-[7px]" },
-  small: { w: 16, h: 22, cls: "h-[22px] w-4", text: "" },
+  small: { w: 32, h: 44, cls: "h-11 w-8", text: "" },
 } as const;
 
-/** The catalog cover, or a muted block with the title in serif (44×64, 36×52 or 16×22). */
+/** The catalog cover, or a muted block with the title in serif (44×64, 36×52 or 32×44). */
 export function BookCover({
   bookId,
   title,

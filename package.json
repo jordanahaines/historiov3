@@ -34,6 +34,7 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "resend": "^6.38.0",
+    "vis-timeline": "^8.6.0",
     "workflow": "^5.5.0",
     "zod": "^4.6.7"
   },
