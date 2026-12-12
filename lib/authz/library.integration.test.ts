@@ -24,7 +24,7 @@ afterAll(async () => {
   await deleteTestBooksByAsin(asins);
 });
 
-async function seedUser(label: string) {
+async function seedUser(label: string, point?: { lat: number; lng: number }) {
   const userId = await createTestUser();
   users.push(userId);
   const asin = `LIB${label}${Date.now()}`;
@@ -44,8 +44,8 @@ async function seedUser(label: string) {
         endsYear: null,
         endsMonth: null,
         endsDay: null,
-        lat: null,
-        lng: null,
+        lat: point?.lat ?? null,
+        lng: point?.lng ?? null,
       }),
     ),
   );
@@ -77,6 +77,15 @@ describe("getLibrary", () => {
       highlightCount: 1,
     });
     expect(library.insights.some((i) => i.id === b.insightId)).toBe(false);
+  });
+
+  it("returns a point location as lng/lat, and null without one", async () => {
+    const located = await seedUser("L", { lat: 41.00824, lng: 28.97836 });
+    const unlocated = await seedUser("U");
+    const withPoint = (await getLibrary(located.userId)).insights[0];
+    expect(withPoint.location).toEqual({ lng: 28.97836, lat: 41.00824 });
+    const without = (await getLibrary(unlocated.userId)).insights[0];
+    expect(without.location).toBeNull();
   });
 
   it("excludes removed books and their highlights", async () => {

@@ -5,3 +5,4 @@ drizzle/meta
 app/.well-known/workflow
 .workflow-data
 .workflow-vitest
+public/vendor

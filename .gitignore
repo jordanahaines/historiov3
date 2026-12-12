@@ -15,6 +15,9 @@
 # production
 /build
 
+# copied from node_modules by scripts/copy-maplibre-worker.mjs
+/public/vendor/
+
 # misc
 .DS_Store
 *.pem

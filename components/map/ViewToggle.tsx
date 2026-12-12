@@ -1,10 +1,18 @@
-const OPTIONS = ["Map", "Split", "Timeline"] as const;
+import type { MapViewMode } from "@/lib/timeline/url-state";
 
-/**
- * The Map | Split | Timeline switch. Only Timeline is live; Map and Split are
- * disabled until the Library Map (1.07) and side-by-side view (1.09) ship.
- */
-export function ViewToggle() {
+const OPTIONS: { value: MapViewMode; label: string }[] = [
+  { value: "map", label: "Map" },
+  { value: "split", label: "Split" },
+  { value: "timeline", label: "Timeline" },
+];
+
+type ViewToggleProps = {
+  value: MapViewMode;
+  onChange: (next: MapViewMode) => void;
+};
+
+/** The Map | Split | Timeline switch. */
+export function ViewToggle({ value, onChange }: ViewToggleProps) {
   return (
     <div
       role="group"
@@ -12,19 +20,18 @@ export function ViewToggle() {
       className="border-border-strong flex border"
     >
       {OPTIONS.map((option) => {
-        const active = option === "Timeline";
+        const active = option.value === value;
         return (
           <button
-            key={option}
+            key={option.value}
             type="button"
-            disabled={!active}
             aria-pressed={active}
-            title={active ? undefined : "Coming soon"}
-            className={`px-4 py-1.5 text-[13px] font-medium disabled:cursor-not-allowed ${
-              active ? "bg-ink text-paper" : "text-ink-muted"
+            onClick={() => onChange(option.value)}
+            className={`focus-visible:outline-link px-4 py-1.5 text-[13px] font-medium focus-visible:outline-2 ${
+              active ? "bg-ink text-paper" : "text-ink-secondary"
             }`}
           >
-            {option}
+            {option.label}
           </button>
         );
       })}

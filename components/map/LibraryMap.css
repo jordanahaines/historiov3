@@ -1,0 +1,30 @@
+/* MapLibre restyled to the Historio tokens (design.md): flat, hairlines, sharp corners. */
+.hm-map .maplibregl-popup-content {
+  border-radius: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  padding: 4px 8px;
+  box-shadow: none;
+  max-width: 260px;
+}
+
+.hm-map .maplibregl-popup-tip {
+  display: none;
+}
+
+.hm-map .maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--color-panel) 85%, transparent);
+  color: var(--color-ink-secondary);
+  font-family: var(--font-sans);
+}
+
+.hm-map .maplibregl-ctrl-attrib a {
+  color: var(--color-link);
+}
+
+.hm-map canvas {
+  outline: none;
+}
