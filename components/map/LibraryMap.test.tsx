@@ -1,13 +1,24 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LibraryMap } from "@/components/map/LibraryMap";
+
+// No WebGL in jsdom: the library fails to start.
+vi.mock("maplibre-gl", () => ({
+  setWorkerUrl: () => {},
+  Map: class {
+    constructor() {
+      throw new Error("no WebGL");
+    }
+  },
+}));
 
 afterEach(cleanup);
 
 describe("LibraryMap", () => {
-  it("shows an inline error, not a crash, when the map can't start (no Stadia key or no WebGL)", () => {
+  it("shows an inline error, not a crash, when the map can't start", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     render(
       <LibraryMap
         pins={{ type: "FeatureCollection", features: [] }}
@@ -17,7 +28,7 @@ describe("LibraryMap", () => {
         onSelect={() => {}}
       />,
     );
-    expect(screen.getByRole("alert").textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "Couldn't load the map.",
     );
   });

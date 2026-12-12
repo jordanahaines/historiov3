@@ -12,6 +12,7 @@ import {
   type Bounds,
   type LngLat,
 } from "@/lib/map/geometry";
+import { mapStyleUrl } from "@/lib/map/style";
 import type { MapCamera } from "@/lib/timeline/url-state";
 
 export type SelectedPin = LngLat & { id: string; color: string };
@@ -36,7 +37,6 @@ type MapProps = {
   resetKey?: number;
 };
 
-const STYLE_URL = "https://tiles.stadiamaps.com/styles/alidade_smooth.json";
 /** Copied into public/ by scripts/copy-maplibre-worker.mjs (the bundler can't locate the worker itself). */
 const WORKER_URL = "/vendor/maplibre-gl-worker.mjs";
 const API_KEY = process.env.NEXT_PUBLIC_STADIA_MAPS_API_KEY;
@@ -107,7 +107,7 @@ export function LibraryMap({
   });
 
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(!API_KEY);
+  const [failed, setFailed] = useState(false);
 
   const scheduleReport = useCallback((report: boolean) => {
     if (reportTimer.current) clearTimeout(reportTimer.current);
@@ -148,7 +148,7 @@ export function LibraryMap({
   // Create the map once; MapLibre needs the browser, so it loads in the effect.
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !API_KEY) return;
+    if (!container) return;
     let cancelled = false;
     let map: MapLibreMap | null = null;
     let popup: Popup | null = null;
@@ -168,7 +168,7 @@ export function LibraryMap({
           : (initialCameraRef.current ?? WORLD);
         map = new maplibregl.Map({
           container,
-          style: `${STYLE_URL}?api_key=${API_KEY}`,
+          style: mapStyleUrl(API_KEY),
           center: [start.lng, start.lat],
           zoom: start.zoom,
           maxZoom: 18,
@@ -187,7 +187,7 @@ export function LibraryMap({
         });
 
         created.on("error", (event) => {
-          // A bad key or blocked domain fails the style before the map loads.
+          // A bad key or unregistered domain fails the style before the map loads.
           if (!readyRef.current) setFailed(true);
           console.error("Map error", event.error);
         });

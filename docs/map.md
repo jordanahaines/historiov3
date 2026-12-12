@@ -19,7 +19,9 @@ Linked, the map shows insights whose period overlaps the timeline's visible rang
 
 ## Stadia Maps
 
-The browser needs a key: `NEXT_PUBLIC_STADIA_MAPS_API_KEY` (`.env.example`). Restrict it by domain in the Stadia dashboard (localhost, the preview domains and production); a domain-scoped key is safe to expose. Set it in Vercel for preview and production. Without it, the map panel shows "Couldn't load the map."
+The browser map uses Stadia's [domain-based authentication](https://docs.stadiamaps.com/authentication/): register the production domain in the Stadia dashboard and no key is needed. `localhost` works with nothing set (with strict rate limits).
+
+`NEXT_PUBLIC_STADIA_MAPS_API_KEY` is optional and sent only when set. Use it where domain auth can't reach, such as Vercel preview addresses; it is visible in the page, so set it only in those environments. If Stadia refuses the request, the map panel shows "Couldn't load the map."
 
 ## MapLibre worker
 
