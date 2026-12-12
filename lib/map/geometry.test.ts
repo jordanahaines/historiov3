@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { boundsOf, inBounds, parsePointLocation } from "@/lib/map/geometry";
+import {
+  boundsOf,
+  inBounds,
+  normalizeBounds,
+  parsePointLocation,
+} from "@/lib/map/geometry";
 
 describe("parsePointLocation", () => {
   it("reads a point object or string, rounding to 5 digits", () => {
@@ -81,5 +86,36 @@ describe("inBounds", () => {
     expect(inBounds({ lng: 175, lat: 5 }, wrap)).toBe(true);
     expect(inBounds({ lng: -175, lat: 5 }, wrap)).toBe(true);
     expect(inBounds({ lng: 0, lat: 5 }, wrap)).toBe(false);
+  });
+});
+
+describe("normalizeBounds", () => {
+  const lat = { south: -10, north: 10 };
+
+  it("leaves an in-range box alone", () => {
+    const box = { west: -20, east: 30, ...lat };
+    expect(normalizeBounds(box)).toEqual(box);
+  });
+
+  it("wraps a box panned once around the world", () => {
+    expect(normalizeBounds({ west: 340, east: 390, ...lat })).toEqual({
+      west: -20,
+      east: 30,
+      ...lat,
+    });
+  });
+
+  it("marks a box over the date line as crossing it", () => {
+    const box = normalizeBounds({ west: 170, east: 200, ...lat });
+    expect(inBounds({ lng: -170, lat: 0 }, box)).toBe(true);
+    expect(inBounds({ lng: 0, lat: 0 }, box)).toBe(false);
+  });
+
+  it("covers everything when the box is a world wide", () => {
+    expect(normalizeBounds({ west: -250, east: 270, ...lat })).toEqual({
+      west: -180,
+      east: 180,
+      ...lat,
+    });
   });
 });

@@ -6,7 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import "./LibraryMap.css";
 import type { PinCollection } from "@/lib/map/features";
-import { boundsOf, type Bounds, type LngLat } from "@/lib/map/geometry";
+import {
+  boundsOf,
+  normalizeBounds,
+  type Bounds,
+  type LngLat,
+} from "@/lib/map/geometry";
 import type { MapCamera } from "@/lib/timeline/url-state";
 
 export type SelectedPin = LngLat & { id: string; color: string };
@@ -49,12 +54,12 @@ const FONT = ["Stadia Bold"];
 const EMPTY: PinCollection = { type: "FeatureCollection", features: [] };
 
 function boundsToObject(bounds: ReturnType<MapLibreMap["getBounds"]>): Bounds {
-  return {
+  return normalizeBounds({
     west: bounds.getWest(),
     south: bounds.getSouth(),
     east: bounds.getEast(),
     north: bounds.getNorth(),
-  };
+  });
 }
 
 /**
@@ -109,7 +114,8 @@ export function LibraryMap({
     reportTimer.current = setTimeout(() => {
       const map = mapRef.current;
       if (!map) return;
-      const center = map.getCenter();
+      // Wrapped, or a camera panned around the world is rejected on reload.
+      const center = map.getCenter().wrap();
       latest.current.onCameraChange?.({
         lat: center.lat,
         lng: center.lng,
@@ -314,6 +320,8 @@ export function LibraryMap({
 
           readyRef.current = true;
           setReady(true);
+          // A tile or glyph error before this point didn't stop the map.
+          setFailed(false);
         });
 
         observer = new ResizeObserver(() => created.resize());
@@ -360,16 +368,17 @@ export function LibraryMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fitPoints, fitAll, scheduleReport]);
 
-  // The selected pin: emphasise it and keep it clear of the drawer.
+  // Draw the emphasised pin; it follows recolouring and a changed position.
   const selectedId = selected?.id ?? null;
+  const selectedLng = selected?.lng;
+  const selectedLat = selected?.lat;
+  const selectedColor = selected?.color;
   useEffect(() => {
     if (!ready) return;
-    const map = mapRef.current;
-    const source = map?.getSource("selected") as GeoJSONSource | undefined;
-    if (!map || !source) return;
-    const current = latest.current.selected;
-    source.setData(
-      current
+    const source = mapRef.current?.getSource("selected") as
+      GeoJSONSource | undefined;
+    source?.setData(
+      selectedLng !== undefined && selectedLat !== undefined
         ? {
             type: "FeatureCollection",
             features: [
@@ -377,15 +386,22 @@ export function LibraryMap({
                 type: "Feature",
                 geometry: {
                   type: "Point",
-                  coordinates: [current.lng, current.lat],
+                  coordinates: [selectedLng, selectedLat],
                 },
-                properties: { color: current.color },
+                properties: { color: selectedColor ?? INK },
               },
             ],
           }
         : EMPTY,
     );
-    if (!current) return;
+  }, [ready, selectedLng, selectedLat, selectedColor]);
+
+  // Keep the selected pin clear of the drawer and on screen.
+  useEffect(() => {
+    if (!ready) return;
+    const map = mapRef.current;
+    const current = latest.current.selected;
+    if (!map || !current) return;
     const { x, y } = map.project([current.lng, current.lat]);
     const canvas = map.getCanvas();
     const width = canvas.clientWidth;
@@ -403,26 +419,6 @@ export function LibraryMap({
     );
     // Re-run for the pin or the drawer, not for every colour/filter change.
   }, [ready, selectedId, rightInset]);
-
-  // Recolouring (Book mode) updates the selected pin's colour too.
-  const selectedColor = selected?.color;
-  useEffect(() => {
-    if (!ready || !selectedColor) return;
-    const source = mapRef.current?.getSource("selected") as
-      GeoJSONSource | undefined;
-    const current = latest.current.selected;
-    if (!source || !current) return;
-    source.setData({
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [current.lng, current.lat] },
-          properties: { color: selectedColor },
-        },
-      ],
-    });
-  }, [ready, selectedColor]);
 
   // Reset: re-fit to everything, as the user's own move so the other view hears it.
   const lastResetKey = useRef(resetKey);

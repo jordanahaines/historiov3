@@ -422,6 +422,15 @@ describe("MapView: Split view", () => {
     expect(screen.getByTestId("map").dataset.fit).toBe("2");
   });
 
+  it("keeps the timeline's range when switching from Timeline to Split", () => {
+    setup("");
+    fireEvent.click(
+      screen.getByRole("button", { name: "report narrow range" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    expect(pinTitles()).toEqual(["Fall of Constantinople"]);
+  });
+
   it("stops cross-filtering when Link is off, and mirrors that in the URL", () => {
     setup("view=split");
     fireEvent.click(

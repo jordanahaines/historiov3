@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ColorByToggle } from "@/components/map/ColorByToggle";
 import { LibraryMap, type SelectedPin } from "@/components/map/LibraryMap";
 import { LinkViewsToggle } from "@/components/map/LinkViewsToggle";
+import { PanelFooter } from "@/components/map/PanelFooter";
 import { TypeToggles } from "@/components/map/TypeToggles";
 import { ViewToggle } from "@/components/map/ViewToggle";
 import { FilterPopover } from "@/components/library/filter/FilterPopover";
@@ -70,22 +71,6 @@ function restoreView(search: string, data: LibraryData): MapViewState {
       ? parsed.insightId
       : null,
   };
-}
-
-/** A view panel's hairline footer: a status line on the left, a hint on the right. */
-function PanelFooter({
-  children,
-  hint,
-}: {
-  children: ReactNode;
-  hint?: string;
-}) {
-  return (
-    <div className="border-border bg-panel text-ink-secondary flex h-9 shrink-0 items-center justify-between gap-4 border-t px-5 text-xs">
-      <span className="truncate">{children}</span>
-      {hint ? <span className="text-ink-muted truncate">{hint}</span> : null}
-    </div>
-  );
 }
 
 /**
@@ -194,12 +179,19 @@ export function MapView({
     ) {
       return null;
     }
+    // Sit on the drawn pin, which is nudged when several share a coordinate.
+    const drawn = pins.features.find(
+      (feature) => feature.properties.id === drawerInsight.id,
+    )?.geometry.coordinates;
+    const position = drawn
+      ? { lng: drawn[0]!, lat: drawn[1]! }
+      : drawerInsight.location;
     return {
       id: drawerInsight.id,
-      ...drawerInsight.location,
+      ...position,
       color: pinColor(drawerInsight, booksById, colorBy),
     };
-  }, [drawerInsight, booksById, colorBy]);
+  }, [drawerInsight, pins, booksById, colorBy]);
 
   useEffect(() => {
     if (!drawerInsight) return;
@@ -236,9 +228,10 @@ export function MapView({
 
   function changeView(next: MapViewMode) {
     if (next === view) return;
-    // A view that unmounts forgets where it was looking; the new ones report afresh.
-    setRange(null);
-    setBounds(null);
+    // Forget only what the unmounting view was looking at: a view that stays
+    // mounted doesn't report again.
+    if (next === "map") setRange(null);
+    if (next === "timeline") setBounds(null);
     setState((current) => ({ ...current, view: next }));
   }
 
@@ -264,10 +257,17 @@ export function MapView({
     ? onMap.filter((i) => i.location && inBounds(i.location, bounds)).length
     : onMap.length;
   const mapStatus = linked
-    ? `${inMapView} of ${visible.length} insights in view`
+    ? `${inMapView} of ${visible.length} insights in view · Filtered by timeline range`
     : `${fitPoints.length} on the map${
         unlocatedCount > 0 ? ` · ${unlocatedCount} without a location` : ""
       }`;
+  const hiddenNote =
+    onTimeline.unlocated > 0
+      ? ` · ${onTimeline.unlocated} without a location hidden`
+      : "";
+  const timelineStatus = linked
+    ? `${timelineRange} · ${onTimeline.insights.length} of ${visible.length} insights · Filtered by map view${hiddenNote}`
+    : timelineRange;
 
   const mapPanel = showMap ? (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -297,7 +297,6 @@ export function MapView({
         }
       >
         {mapStatus}
-        {linked ? " · Filtered by timeline range" : ""}
       </PanelFooter>
     </div>
   ) : null;
@@ -333,14 +332,7 @@ export function MapView({
             : undefined
         }
       >
-        {timelineRange}
-        {linked
-          ? ` · ${onTimeline.insights.length} of ${visible.length} insights · Filtered by map view${
-              onTimeline.unlocated > 0
-                ? ` · ${onTimeline.unlocated} without a location hidden`
-                : ""
-            }`
-          : ""}
+        {timelineStatus}
       </PanelFooter>
     </div>
   ) : null;

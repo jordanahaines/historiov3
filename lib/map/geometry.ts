@@ -69,3 +69,19 @@ export function inBounds(point: LngLat, bounds: Bounds): boolean {
     ? point.lng >= bounds.west && point.lng <= bounds.east
     : point.lng >= bounds.west || point.lng <= bounds.east;
 }
+
+function wrapLng(lng: number): number {
+  if (lng >= -180 && lng <= 180) return lng;
+  return ((((lng + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * MapLibre reports longitudes beyond ±180 once the world has been panned
+ * around. Brings a box back into range, so it compares with stored points.
+ */
+export function normalizeBounds(bounds: Bounds): Bounds {
+  if (bounds.east - bounds.west >= 360) {
+    return { ...bounds, west: -180, east: 180 };
+  }
+  return { ...bounds, west: wrapLng(bounds.west), east: wrapLng(bounds.east) };
+}
