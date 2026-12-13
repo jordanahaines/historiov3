@@ -105,6 +105,7 @@ export function InsightDrawer({
         ) : null}
         {insight.location && showsMiniMap(insight) ? (
           <MiniMap
+            key={insight.id}
             location={insight.location}
             color={TYPE_HEX[insight.type]}
             label={insight.locationName ?? insight.title}
