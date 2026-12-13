@@ -9,6 +9,7 @@
 ## Pieces
 
 - `components/map/LibraryMap.tsx`: thin MapLibre wrapper (props in, callbacks out): a clustered GeoJSON source for pins, a separate source for the selected pin so a cluster never swallows it, hover tooltip, Fit all, `onBoundsChange` (every move except the silent pan that clears the drawer) and `onCameraChange`. MapLibre is imported inside an effect (it needs the browser).
+- `components/map/MiniMap.tsx`: the insight drawer's static map (`interactive: false`, one type-coloured pin, renders nothing on failure). `showsMiniMap` in `lib/map/features.ts` gates it: a point location and not a person.
 - `lib/map/features.ts`: insights to GeoJSON pins; colours use literal hex (`TYPE_HEX`, design.md), books use `bookColor`; `spreadDuplicates` separates pins at identical coordinates.
 - `lib/map/link-filter.ts`: Split's cross-filter (`filterByRange` for the map, `filterByBounds` for the timeline); the open insight always stays.
 - `lib/timeline/url-state.ts`: `view`, `link`, `map` (camera) and the existing search/filter/colour params.
