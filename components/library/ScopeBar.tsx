@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 
-export type ScopeChip = { key: string; label: string };
+export type ScopeChip = {
+  key: string;
+  label: string;
+  /** Show the label as is, without the "In " prefix. */
+  verbatim?: boolean;
+};
 
 type ScopeBarProps = {
   chips: ScopeChip[];
@@ -36,7 +41,10 @@ export function ScopeBar({
           key={chip.key}
           className="bg-wash inline-flex items-center gap-1.5 px-2.5 py-1"
         >
-          <span>In {chip.label}</span>
+          <span>
+            {chip.verbatim ? "" : "In "}
+            {chip.label}
+          </span>
           <button
             type="button"
             aria-label={`Remove scope ${chip.label}`}

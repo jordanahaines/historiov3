@@ -14,6 +14,7 @@ import { SearchField } from "@/components/library/SearchField";
 import { SectionMenu } from "@/components/library/SectionMenu";
 import { useHighlightRetries } from "@/components/library/use-highlight-retries";
 import { useInsightStatus } from "@/components/library/use-insight-status";
+import { formatDateTime } from "@/lib/library/format-date";
 import { applyInsightStatus } from "@/lib/library/apply-insight-status";
 import {
   activeCountFor,
@@ -26,6 +27,7 @@ import {
   filterInsights,
   hiddenCount,
   sectionCounts,
+  syncHighlightIds,
   type SortDirection,
 } from "@/lib/library/filter";
 import { applyHighlightStatus } from "@/lib/library/retry";
@@ -74,6 +76,9 @@ function restoreView(search: string, data: LibraryData) {
       : null,
     insightId: data.insights.some((i) => i.id === parsed.insightId)
       ? parsed.insightId
+      : null,
+    syncId: data.syncs.some((s) => s.id === parsed.syncId)
+      ? parsed.syncId
       : null,
     // The id of an insight (Insights lens, hidden ones included) or of a
     // highlight (Highlights lens); the Books lens has no drawer.
@@ -147,6 +152,7 @@ export function LibraryView({
       previous.bookId !== view.bookId ||
       previous.highlightId !== view.highlightId ||
       previous.insightId !== view.insightId ||
+      previous.syncId !== view.syncId ||
       (!previous.drawerId && !!view.drawerId);
     if (navigated) window.history.pushState(null, "", url);
     else window.history.replaceState(window.history.state, "", url);
@@ -170,14 +176,20 @@ export function LibraryView({
     null;
   const scopeInsight =
     data.insights.find((insight) => insight.id === view.insightId) ?? null;
+  const scopeSync = data.syncs.find((sync) => sync.id === view.syncId) ?? null;
   const scope = useMemo(
     () => ({
       bookId: scopeBook?.id,
+      syncId: lens === "highlights" ? scopeSync?.id : undefined,
+      syncHighlightIds:
+        lens === "insights" && scopeSync
+          ? syncHighlightIds(data.highlights, scopeSync.id)
+          : undefined,
       highlightId: lens === "insights" ? scopeHighlight?.id : undefined,
       insightHighlightIds:
         lens === "highlights" ? scopeInsight?.highlightIds : undefined,
     }),
-    [scopeBook, scopeHighlight, scopeInsight, lens],
+    [scopeBook, scopeHighlight, scopeInsight, scopeSync, data.highlights, lens],
   );
 
   const filterCount = activeCountFor(lens, view.filter);
@@ -299,6 +311,14 @@ export function LibraryView({
     chips.push({ key: "insight", label: scopeInsight.title });
   }
 
+  if (lens !== "books" && scopeSync) {
+    chips.push({
+      key: "sync",
+      label: `Sync: ${formatDateTime(scopeSync.at)}${scopeSync.bookTitle ? ` · ${scopeSync.bookTitle}` : ""}`,
+      verbatim: true,
+    });
+  }
+
   const shownCount =
     lens === "books"
       ? books.length
@@ -324,6 +344,7 @@ export function LibraryView({
       bookId: null,
       highlightId: null,
       insightId: null,
+      syncId: null,
       filter: EMPTY_FILTER,
     }));
   }
@@ -338,7 +359,9 @@ export function LibraryView({
         ? { ...current, bookId: null }
         : key === "insight"
           ? { ...current, insightId: null }
-          : { ...current, highlightId: null },
+          : key === "sync"
+            ? { ...current, syncId: null }
+            : { ...current, highlightId: null },
     );
   }
 
@@ -366,6 +389,7 @@ export function LibraryView({
       bookId: null,
       highlightId: highlight.id,
       insightId: null,
+      syncId: null,
       filter: EMPTY_FILTER,
     }));
   }
@@ -377,6 +401,7 @@ export function LibraryView({
       bookId: null,
       highlightId: null,
       insightId: null,
+      syncId: null,
       drawerId: insightId,
     }));
   }
@@ -388,6 +413,7 @@ export function LibraryView({
       bookId,
       highlightId: null,
       insightId: null,
+      syncId: null,
       drawerId: null,
     }));
   }
@@ -400,6 +426,7 @@ export function LibraryView({
       bookId: null,
       highlightId: null,
       insightId,
+      syncId: null,
       filter: EMPTY_FILTER,
     }));
   }
@@ -437,6 +464,7 @@ export function LibraryView({
                   bookId: null,
                   highlightId: null,
                   insightId: null,
+                  syncId: null,
                   filter: EMPTY_FILTER,
                 }))
               }
@@ -489,6 +517,7 @@ export function LibraryView({
                 bookId,
                 highlightId: null,
                 insightId: null,
+                syncId: null,
                 filter: EMPTY_FILTER,
               }))
             }
@@ -500,6 +529,7 @@ export function LibraryView({
                 bookId,
                 highlightId: null,
                 insightId: null,
+                syncId: null,
                 filter: EMPTY_FILTER,
               }))
             }

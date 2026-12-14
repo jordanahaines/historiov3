@@ -283,7 +283,7 @@ describe("MapView", () => {
     window.history.replaceState(null, "", "/map");
     render(
       <MapView
-        data={{ books: [], highlights: [], insights: [] }}
+        data={{ books: [], highlights: [], insights: [], syncs: [] }}
         initialSearch=""
         actions={makeActions()}
       />,

@@ -40,6 +40,17 @@ Kindle Scribe → Share → email PDF to <inbound_token>@<INBOUND_EMAIL_DOMAIN>
 
 Everything for one highlight — insights, links and `status = researched` — commits in one transaction holding `pg_advisory_xact_lock` on the user, so parallel highlights can't both create the same insight, and a replay is a no-op. The lock is held across the judge/synthesizer calls; fine for one user, revisit (judge outside the lock, re-shortlist inside) if it becomes a bottleneck.
 
+## Sync page counts
+
+`/sync` lists the viewer's 50 most recent `ingestion_events` (`listRecentSyncs` in `lib/authz/ingestion-events.ts`). Counts are derived in SQL from the highlights each event imported (`highlights.ingestion_event_id`); nothing is stored on the event.
+
+- **Highlights / failed:** highlight rows of the event, and those with status `failed`. While any is `pending` or `contextualized` (or the event is `received`/`processing`) the row reads "Processing" and counts are "so far".
+- **New insights:** distinct insights whose earliest `insight_highlights` row (by `created_at`) belongs to one of the event's highlights.
+- **De-duplicated:** the other distinct insights the event's highlights link to (including one created earlier in the same run). Counted once per insight, whatever its status.
+- If the earliest-link rule ever proves unreliable (e.g. a retry re-creating links), add an explicit created-vs-merged flag on `insight_highlights` set by `merge-candidates.ts`.
+
+The Library opens scoped to one sync with `?sync=<ingestion_event_id>` (highlights by `ingestionEventId`, insights through lineage).
+
 ## Setup (one-time, manual)
 
 1. Resend: enable receiving on the account's `*.resend.app` domain (free tier) and add a webhook for `email.received` pointing at `https://<deployment>/api/inbound/resend`. Copy the signing secret.

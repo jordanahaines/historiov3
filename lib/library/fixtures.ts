@@ -34,6 +34,7 @@ export function makeLibrary(): LibraryData {
         status: "researched",
         capturedAt: "2026-11-09T10:00:00Z",
         updatedAt: "2026-11-09T10:00:00Z",
+        ingestionEventId: "sync-a",
         insights: [{ id: "i-fall", title: "Fall of Constantinople" }],
       },
       {
@@ -46,6 +47,7 @@ export function makeLibrary(): LibraryData {
         status: "pending",
         capturedAt: "2026-11-01T10:00:00Z",
         updatedAt: "2026-11-01T10:00:00Z",
+        ingestionEventId: "sync-a",
         insights: [],
       },
       {
@@ -58,6 +60,7 @@ export function makeLibrary(): LibraryData {
         status: "researched",
         capturedAt: "2026-11-12T10:00:00Z",
         updatedAt: "2026-11-12T10:00:00Z",
+        ingestionEventId: "sync-b",
         insights: [{ id: "i-ides", title: "Assassination of Caesar" }],
       },
     ],
@@ -125,6 +128,10 @@ export function makeLibrary(): LibraryData {
         highlightIds: ["h-2"],
         bookIds: ["book-silk"],
       },
+    ],
+    syncs: [
+      { id: "sync-a", at: "2026-11-09T14:02:00Z", bookTitle: "The Silk Roads" },
+      { id: "sync-b", at: "2026-11-12T08:30:00Z", bookTitle: "SPQR" },
     ],
   };
 }
