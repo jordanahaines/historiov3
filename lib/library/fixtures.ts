@@ -12,6 +12,7 @@ export function makeLibrary(): LibraryData {
         lastHighlightAt: "2026-11-09T10:00:00Z",
         highlightCount: 2,
         insightCount: 2,
+        latestInsightAt: "2026-11-10T10:00:00Z",
       },
       {
         id: "book-rome",
@@ -21,6 +22,7 @@ export function makeLibrary(): LibraryData {
         lastHighlightAt: "2026-11-12T10:00:00Z",
         highlightCount: 1,
         insightCount: 1,
+        latestInsightAt: "2026-11-12T10:00:00Z",
       },
     ],
     highlights: [

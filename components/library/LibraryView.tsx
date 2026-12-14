@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Bookshelf } from "@/components/library/Bookshelf";
 import { BooksTable } from "@/components/library/BooksTable";
 import { FilterPopover } from "@/components/library/filter/FilterPopover";
 import { HighlightDrawer } from "@/components/library/HighlightDrawer";
@@ -392,6 +393,18 @@ export function LibraryView({
     }));
   }
 
+  function showBookInsights(bookId: string) {
+    setView((current) => ({
+      ...current,
+      lens: "insights",
+      drawerId: null,
+      bookId,
+      highlightId: null,
+      insightId: null,
+      filter: EMPTY_FILTER,
+    }));
+  }
+
   function showInsightHighlights(insightId: string) {
     setView((current) => ({
       ...current,
@@ -414,6 +427,14 @@ export function LibraryView({
       className="mx-auto w-full max-w-[1400px] px-6 pb-6"
       style={{ "--mast-h": `${mastHeight}px` } as React.CSSProperties}
     >
+      {data.books.length > 0 ? (
+        <Bookshelf
+          books={data.books}
+          scopedBookId={view.bookId}
+          onSelectBook={showBookInsights}
+          onShowBooks={() => selectLens("books")}
+        />
+      ) : null}
       <div
         ref={mastRef}
         className="bg-paper sticky top-[var(--nav-h)] z-20 -mx-6 px-6 pt-5 pb-0"
