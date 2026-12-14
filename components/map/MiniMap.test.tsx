@@ -26,7 +26,7 @@ describe("MiniMap", () => {
         label="Paris"
       />,
     );
-    expect(screen.getByRole("img", { name: "Map of Paris" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
+    expect(screen.getByRole("group", { name: "Map of Paris" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("group")).toBeNull());
   });
 });

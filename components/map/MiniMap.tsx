@@ -23,7 +23,7 @@ const INK = "#2a2620";
 const PAPER = "#f5f0e6";
 
 /**
- * A static, non-interactive map of one point (design.md: Insight drawer). If
+ * A small live map of one point (pan, zoom and drag all work) (design.md: Insight drawer). If
  * the map can't start or its style fails, it renders nothing, so the drawer
  * simply reads without it.
  */
@@ -48,7 +48,6 @@ export function MiniMap({ location, color, label }: MiniMapProps) {
           style: mapStyleUrl(API_KEY),
           center: [lng, lat],
           zoom: ZOOM,
-          interactive: false,
           attributionControl: { compact: true },
         });
         const created = map;
@@ -104,9 +103,9 @@ export function MiniMap({ location, color, label }: MiniMapProps) {
 
   return (
     <div
-      role="img"
+      role="group"
       aria-label={`Map of ${label}`}
-      className="hm-map border-border-strong h-[140px] w-full shrink-0 border"
+      className="hm-map border-border-strong h-[210px] w-full shrink-0 border"
     >
       <div ref={containerRef} className="h-full w-full" />
     </div>

@@ -41,7 +41,7 @@ function renderDrawer(overrides: Partial<LibraryInsight>) {
 describe("InsightDrawer mini-map", () => {
   it("shows the map for a located event, after the description", () => {
     renderDrawer({ type: "event", location: { lng: 2.35, lat: 48.85 } });
-    const map = screen.getByRole("img", { name: "Map of Paris" });
+    const map = screen.getByRole("group", { name: "Map of Paris" });
     const description = screen.getByText("A description.");
     expect(
       description.compareDocumentPosition(map) &
@@ -51,11 +51,11 @@ describe("InsightDrawer mini-map", () => {
 
   it("shows no map for a person", () => {
     renderDrawer({ type: "person", location: { lng: 2.35, lat: 48.85 } });
-    expect(screen.queryByRole("img", { name: /^Map of/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /^Map of/ })).toBeNull();
   });
 
   it("shows no map without a location", () => {
     renderDrawer({ type: "place", location: null });
-    expect(screen.queryByRole("img", { name: /^Map of/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /^Map of/ })).toBeNull();
   });
 });
