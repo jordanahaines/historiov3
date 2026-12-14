@@ -127,9 +127,18 @@ export function Bookshelf({
 
   if (books.length === 0) return null;
 
+  // Until the band is measured nothing is laid out: don't claim books are
+  // left off, and hold the band's height so the page doesn't jump.
+  const measured = width > 0;
+  const count =
+    measured && shelf.shown < shelf.total
+      ? `Showing ${shelf.shown} of ${shelf.total} books.`
+      : `${plural(shelf.total, "book")}.`;
+  const newest = featured ? ` ${featured.title} has your newest insights.` : "";
+
   return (
     <section aria-label="Bookshelf" className="pt-5">
-      <div ref={bandRef}>
+      <div ref={bandRef} style={measured ? undefined : { minHeight: 114 }}>
         {shelf.rows.map((row, index) => (
           <div key={index} className="mt-3 first:mt-0">
             <div
@@ -151,10 +160,8 @@ export function Bookshelf({
         ))}
       </div>
       <p className="text-ink-muted mt-2 text-sm">
-        {shelf.shown < shelf.total
-          ? `Showing ${shelf.shown} of ${shelf.total} books.`
-          : `${plural(shelf.total, "book")}.`}
-        {featured ? ` ${featured.title} has your newest insights.` : ""}{" "}
+        {count}
+        {newest}{" "}
         <button
           type="button"
           onClick={onShowBooks}

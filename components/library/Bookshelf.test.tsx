@@ -67,13 +67,11 @@ describe("Bookshelf", () => {
     ).toBeTruthy();
   });
 
-  it("scopes to a book on click and on Enter", () => {
+  it("scopes to a book on click", () => {
     const { onSelectBook } = setup([book("a"), book("b")]);
     const button = screen.getByRole("button", { name: "Title a, Author a" });
     fireEvent.click(button);
     expect(onSelectBook).toHaveBeenCalledWith("a");
-    // A native button turns Enter into a click.
-    fireEvent.keyDown(button, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Title b, Author b" }));
     expect(onSelectBook).toHaveBeenLastCalledWith("b");
   });
