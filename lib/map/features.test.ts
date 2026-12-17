@@ -4,6 +4,7 @@ import { makeLibrary } from "@/lib/library/fixtures";
 import { bookColor } from "@/lib/timeline/items";
 import {
   NO_BOOK_HEX,
+  showsMiniMap,
   spreadDuplicates,
   TYPE_HEX,
   toPinFeatures,
@@ -58,5 +59,20 @@ describe("spreadDuplicates", () => {
       "i-fall",
       "i-twin",
     ]);
+  });
+});
+
+describe("showsMiniMap", () => {
+  const at = { lng: 1, lat: 2 };
+  it("shows for located events, places and concepts", () => {
+    for (const type of ["event", "place", "concept"] as const) {
+      expect(showsMiniMap({ type, location: at })).toBe(true);
+    }
+  });
+  it("never shows for people", () => {
+    expect(showsMiniMap({ type: "person", location: at })).toBe(false);
+  });
+  it("needs a point location", () => {
+    expect(showsMiniMap({ type: "event", location: null })).toBe(false);
   });
 });

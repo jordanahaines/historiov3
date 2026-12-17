@@ -103,3 +103,10 @@ export function spreadDuplicates(collection: PinCollection): PinCollection {
   }
   return { ...collection, features };
 }
+
+/** Whether the drawer shows a mini-map: a point location, and not a person. */
+export function showsMiniMap(
+  insight: Pick<LibraryInsight, "type" | "location">,
+): boolean {
+  return insight.type !== "person" && insight.location !== null;
+}

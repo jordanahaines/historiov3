@@ -7,12 +7,14 @@ import { DrawerPanel } from "@/components/library/DrawerPanel";
 import type { NoteUrlResult } from "@/components/library/library-actions";
 import { TypeDot } from "@/components/library/TypeDot";
 import { VisibilityToggle } from "@/components/library/VisibilityToggle";
+import { MiniMap } from "@/components/map/MiniMap";
 import { periodLabel } from "@/lib/library/period-label";
 import type {
   LibraryBook,
   LibraryHighlight,
   LibraryInsight,
 } from "@/lib/library/types";
+import { showsMiniMap, TYPE_HEX } from "@/lib/map/features";
 
 type InsightDrawerProps = {
   insight: LibraryInsight;
@@ -100,6 +102,14 @@ export function InsightDrawer({
           <p className="shrink-0 font-serif text-[15px] leading-normal whitespace-pre-line">
             {insight.description}
           </p>
+        ) : null}
+        {insight.location && showsMiniMap(insight) ? (
+          <MiniMap
+            key={insight.id}
+            location={insight.location}
+            color={TYPE_HEX[insight.type]}
+            label={insight.locationName ?? insight.title}
+          />
         ) : null}
         {highlights.length > 0 ? (
           <section className="flex min-h-[120px] min-w-0 flex-1 flex-col gap-2.5">
