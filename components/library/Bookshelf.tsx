@@ -9,31 +9,28 @@ import type { LibraryBook } from "@/lib/library/types";
 
 type BookshelfProps = {
   books: LibraryBook[];
-  /** Books the Library is filtered to; they stand lifted. */
+  /** Books the Library is filtered to; they are marked pressed. */
   selectedBookIds: string[];
   onSelectBook: (bookId: string) => void;
 };
 
 const TIP_MAX_WIDTH = 224;
-const LIFT = "-translate-y-1 shadow-[0_6px_24px_rgba(42,38,32,0.06)]";
-
 function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function ShelfBook({
   item,
-  lifted,
+  selected,
   onSelect,
 }: {
   item: ShelfItem;
-  lifted: boolean;
+  selected: boolean;
   onSelect: (bookId: string) => void;
 }) {
   const { book } = item;
   const label = book.author ? `${book.title}, ${book.author}` : book.title;
   const stats = `${plural(book.highlightCount, "highlight")}, ${plural(book.insightCount, "insight")}`;
-  const lift = lifted || item.featured;
   const [tip, setTip] = useState<{ left: number; top: number } | null>(null);
 
   // The tooltip is portaled with fixed position so no sticky header or
@@ -52,14 +49,14 @@ function ShelfBook({
     <button
       type="button"
       aria-label={label}
-      aria-pressed={lifted}
+      aria-pressed={selected}
       onClick={() => onSelect(book.id)}
       onMouseEnter={(event) => showTip(event.currentTarget)}
       onMouseLeave={() => setTip(null)}
       onFocus={(event) => showTip(event.currentTarget)}
       onBlur={() => setTip(null)}
       style={{ width: item.width, height: item.height }}
-      className={`focus-visible:outline-link relative shrink-0 rounded-none transition-transform duration-150 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 ${lift ? LIFT : ""}`}
+      className={`focus-visible:outline-link relative shrink-0 rounded-none focus-visible:outline-2 focus-visible:outline-offset-2`}
     >
       {item.kind === "cover" ? (
         <Cover item={item} />
@@ -169,7 +166,7 @@ export function Bookshelf({
                 <ShelfBook
                   key={item.book.id}
                   item={item}
-                  lifted={selectedBookIds.includes(item.book.id)}
+                  selected={selectedBookIds.includes(item.book.id)}
                   onSelect={onSelectBook}
                 />
               ))}
