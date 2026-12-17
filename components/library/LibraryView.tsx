@@ -18,6 +18,7 @@ import { useInsightStatus } from "@/components/library/use-insight-status";
 import { applyInsightStatus } from "@/lib/library/apply-insight-status";
 import {
   activeCountFor,
+  type Condition,
   EMPTY_FILTER,
   type FilterState,
 } from "@/lib/library/filter-conditions";
@@ -86,6 +87,11 @@ function restoreView(search: string, data: LibraryData) {
         ? parsed.drawerId
         : null,
   };
+}
+
+/** The same Book condition the filter popover builds, so the shelf and the popover agree. */
+function bookCondition(bookId: string): Condition {
+  return { field: "book", op: "in", value: [bookId] };
 }
 
 function firstWords(text: string, count = 6): string {
@@ -262,6 +268,15 @@ export function LibraryView({
     };
   }, [drawerId]);
 
+  const selectedBookIds = [
+    ...(scopeBook ? [scopeBook.id] : []),
+    ...view.filter.conditions.flatMap((condition) =>
+      condition.field === "book" && Array.isArray(condition.value)
+        ? condition.value.filter((id): id is string => typeof id === "string")
+        : [],
+    ),
+  ];
+
   const counts = sectionCounts(data);
   const hidden = hiddenCount(data.insights);
 
@@ -398,10 +413,10 @@ export function LibraryView({
       ...current,
       lens: "insights",
       drawerId: null,
-      bookId,
+      bookId: null,
       highlightId: null,
       insightId: null,
-      filter: EMPTY_FILTER,
+      filter: { join: "and", conditions: [bookCondition(bookId)] },
     }));
   }
 
@@ -430,9 +445,8 @@ export function LibraryView({
       {data.books.length > 0 ? (
         <Bookshelf
           books={data.books}
-          scopedBookId={view.bookId}
+          selectedBookIds={selectedBookIds}
           onSelectBook={showBookInsights}
-          onShowBooks={() => selectLens("books")}
         />
       ) : null}
       <div

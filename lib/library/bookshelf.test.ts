@@ -134,6 +134,18 @@ describe("layoutShelf", () => {
     expect(shelf.shown).toBe(1);
   });
 
+  it("shows every book as a cover when they all fit", () => {
+    const shelf = layoutShelf(many(12), 1200);
+    expect(shelf.shown).toBe(12);
+    expect(shelf.rows.flat().every((i) => i.kind === "cover")).toBe(true);
+  });
+
+  it("mixes spines and covers once the books do not all fit as covers", () => {
+    const shelf = layoutShelf(many(60), 1200);
+    const kinds = new Set(shelf.rows.flat().map((i) => i.kind));
+    expect(kinds).toEqual(new Set(["cover", "spine"]));
+  });
+
   it("makes the newest-insight book a featured cover, first on the shelf", () => {
     const books = many(30, (i) => ({
       latestInsightAt: i === 12 ? "2026-06-01T00:00:00Z" : null,

@@ -113,31 +113,20 @@ describe("LibraryView", () => {
     expect(window.location.search).not.toContain("book=");
   });
 
-  it("a bookshelf book scopes the Library to it and opens Insights", () => {
+  it("a bookshelf book filters Insights by Book, like the filter popover, with no scope chip", () => {
     setup("lens=books");
     fireEvent.click(screen.getByRole("button", { name: "SPQR, Mary Beard" }));
     expect(screen.getByPlaceholderText("Search insights")).toBeTruthy();
     expect(screen.queryByText("Fall of Constantinople")).toBeNull();
     expect(screen.getByText("Assassination of Caesar")).toBeTruthy();
-    expect(window.location.search).toContain("book=book-rome");
+    expect(screen.queryByRole("button", { name: /Remove scope/ })).toBeNull();
+    expect(window.location.search).not.toContain("book=");
+    expect(window.location.search).toContain("book-rome");
     expect(
       screen
         .getByRole("button", { name: "SPQR, Mary Beard" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /Remove scope/ }));
-    expect(screen.getByText("Fall of Constantinople")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("button", { name: "SPQR, Mary Beard" })
-        .getAttribute("aria-pressed"),
-    ).toBe("false");
-  });
-
-  it("the bookshelf's Show books link switches to the Books lens", () => {
-    setup();
-    fireEvent.click(screen.getByRole("button", { name: "Show books" }));
-    expect(screen.getByPlaceholderText("Search books")).toBeTruthy();
   });
 
   it("shows no bookshelf for an empty library", () => {

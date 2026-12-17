@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { BOOK_GAP, layoutShelf, type ShelfItem } from "@/lib/library/bookshelf";
 import { coverColor } from "@/lib/library/cover-color";
@@ -8,12 +9,12 @@ import type { LibraryBook } from "@/lib/library/types";
 
 type BookshelfProps = {
   books: LibraryBook[];
-  /** The book the Library is scoped to; it stands lifted. */
-  scopedBookId: string | null;
+  /** Books the Library is filtered to; they stand lifted. */
+  selectedBookIds: string[];
   onSelectBook: (bookId: string) => void;
-  onShowBooks: () => void;
 };
 
+const TIP_MAX_WIDTH = 224;
 const LIFT = "-translate-y-1 shadow-[0_6px_24px_rgba(42,38,32,0.06)]";
 
 function plural(count: number, noun: string) {
@@ -23,19 +24,29 @@ function plural(count: number, noun: string) {
 function ShelfBook({
   item,
   lifted,
-  atRowStart,
   onSelect,
 }: {
   item: ShelfItem;
   lifted: boolean;
-  /** The first book in a row: its tooltip aligns left so it is not cut off. */
-  atRowStart: boolean;
   onSelect: (bookId: string) => void;
 }) {
   const { book } = item;
   const label = book.author ? `${book.title}, ${book.author}` : book.title;
   const stats = `${plural(book.highlightCount, "highlight")}, ${plural(book.insightCount, "insight")}`;
   const lift = lifted || item.featured;
+  const [tip, setTip] = useState<{ left: number; top: number } | null>(null);
+
+  // The tooltip is portaled with fixed position so no sticky header or
+  // stacking context can cover it; it is kept inside the viewport.
+  function showTip(target: HTMLElement) {
+    const rect = target.getBoundingClientRect();
+    const half = TIP_MAX_WIDTH / 2;
+    const left = Math.min(
+      Math.max(rect.left + rect.width / 2, half + 8),
+      window.innerWidth - half - 8,
+    );
+    setTip({ left, top: rect.bottom + 8 });
+  }
 
   return (
     <button
@@ -43,8 +54,12 @@ function ShelfBook({
       aria-label={label}
       aria-pressed={lifted}
       onClick={() => onSelect(book.id)}
+      onMouseEnter={(event) => showTip(event.currentTarget)}
+      onMouseLeave={() => setTip(null)}
+      onFocus={(event) => showTip(event.currentTarget)}
+      onBlur={() => setTip(null)}
       style={{ width: item.width, height: item.height }}
-      className={`group focus-visible:outline-link relative shrink-0 rounded-none transition-transform duration-150 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 ${lift ? LIFT : ""}`}
+      className={`focus-visible:outline-link relative shrink-0 rounded-none transition-transform duration-150 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 ${lift ? LIFT : ""}`}
     >
       {item.kind === "cover" ? (
         <Cover item={item} />
@@ -60,14 +75,26 @@ function ShelfBook({
           />
         </span>
       )}
-      <span
-        role="tooltip"
-        className={`bg-ink text-paper pointer-events-none invisible absolute top-full z-30 mt-2 w-max max-w-56 px-2 py-1 text-left text-xs ${atRowStart ? "left-0" : "left-1/2 -translate-x-1/2"} group-hover:visible group-focus-visible:visible`}
-      >
-        <span className="block font-semibold">{book.title}</span>
-        {book.author ? <span className="block">{book.author}</span> : null}
-        <span className="block opacity-80">{stats}</span>
-      </span>
+      {tip
+        ? createPortal(
+            <span
+              role="tooltip"
+              style={{
+                left: tip.left,
+                top: tip.top,
+                maxWidth: TIP_MAX_WIDTH,
+              }}
+              className="bg-ink text-paper pointer-events-none fixed z-50 w-max -translate-x-1/2 px-2 py-1 text-left text-xs"
+            >
+              <span className="block font-semibold">{book.title}</span>
+              {book.author ? (
+                <span className="block">{book.author}</span>
+              ) : null}
+              <span className="block opacity-80">{stats}</span>
+            </span>,
+            document.body,
+          )
+        : null}
     </button>
   );
 }
@@ -104,9 +131,8 @@ function Cover({ item }: { item: ShelfItem }) {
  */
 export function Bookshelf({
   books,
-  scopedBookId,
+  selectedBookIds,
   onSelectBook,
-  onShowBooks,
 }: BookshelfProps) {
   const bandRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -123,18 +149,12 @@ export function Bookshelf({
   }, [books.length]);
 
   const shelf = useMemo(() => layoutShelf(books, width), [books, width]);
-  const featured = books.find((book) => book.id === shelf.featuredId) ?? null;
 
   if (books.length === 0) return null;
 
-  // Until the band is measured nothing is laid out: don't claim books are
-  // left off, and hold the band's height so the page doesn't jump.
+  // Until the band is measured nothing is laid out: hold the band's height so
+  // the page doesn't jump.
   const measured = width > 0;
-  const count =
-    measured && shelf.shown < shelf.total
-      ? `Showing ${shelf.shown} of ${shelf.total} books.`
-      : `${plural(shelf.total, "book")}.`;
-  const newest = featured ? ` ${featured.title} has your newest insights.` : "";
 
   return (
     <section aria-label="Bookshelf" className="pt-5">
@@ -145,12 +165,11 @@ export function Bookshelf({
               className="flex items-end"
               style={{ gap: BOOK_GAP, minHeight: 0 }}
             >
-              {row.map((item, position) => (
+              {row.map((item) => (
                 <ShelfBook
                   key={item.book.id}
                   item={item}
-                  lifted={item.book.id === scopedBookId}
-                  atRowStart={position === 0}
+                  lifted={selectedBookIds.includes(item.book.id)}
                   onSelect={onSelectBook}
                 />
               ))}
@@ -159,17 +178,6 @@ export function Bookshelf({
           </div>
         ))}
       </div>
-      <p className="text-ink-muted mt-2 text-sm">
-        {count}
-        {newest}{" "}
-        <button
-          type="button"
-          onClick={onShowBooks}
-          className="text-link focus-visible:outline-link underline-offset-2 hover:underline focus-visible:outline-2"
-        >
-          Show books
-        </button>
-      </p>
     </section>
   );
 }

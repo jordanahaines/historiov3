@@ -37,18 +37,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(books: LibraryBook[], scopedBookId: string | null = null) {
+function setup(books: LibraryBook[], selectedBookIds: string[] = []) {
   const onSelectBook = vi.fn();
-  const onShowBooks = vi.fn();
   render(
     <Bookshelf
       books={books}
-      scopedBookId={scopedBookId}
+      selectedBookIds={selectedBookIds}
       onSelectBook={onSelectBook}
-      onShowBooks={onShowBooks}
     />,
   );
-  return { onSelectBook, onShowBooks };
+  return { onSelectBook };
 }
 
 describe("Bookshelf", () => {
@@ -76,16 +74,22 @@ describe("Bookshelf", () => {
     expect(onSelectBook).toHaveBeenLastCalledWith("b");
   });
 
-  it("shows title, author and counts in the tooltip", () => {
+  it("shows title, author and counts in a tooltip on hover, outside the shelf", () => {
     setup([book("a", { highlightCount: 1, insightCount: 2 })]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    const button = screen.getByRole("button", { name: "Title a, Author a" });
+    fireEvent.mouseEnter(button);
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip.textContent).toContain("Title a");
     expect(tooltip.textContent).toContain("Author a");
     expect(tooltip.textContent).toContain("1 highlight, 2 insights");
+    expect(tooltip.parentElement).toBe(document.body);
+    fireEvent.mouseLeave(button);
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  it("marks the scoped book as pressed", () => {
-    setup([book("a"), book("b")], "b");
+  it("marks the selected books as pressed", () => {
+    setup([book("a"), book("b")], ["b"]);
     expect(
       screen
         .getByRole("button", { name: "Title b, Author b" })
@@ -98,36 +102,12 @@ describe("Bookshelf", () => {
     ).toBe("false");
   });
 
-  it("names the newest-insight book in the caption", () => {
-    setup([book("a"), book("b", { latestInsightAt: "2026-03-01T00:00:00Z" })]);
-    expect(screen.getByText(/2 books\./)).toBeTruthy();
-    expect(screen.getByText(/Title b has your newest insights\./)).toBeTruthy();
-  });
-
-  it("has a plain caption with no insights, and a Show books link", () => {
-    const { onShowBooks } = setup([book("a", { insightCount: 0 })]);
-    expect(screen.getByText(/1 book\./).textContent).not.toContain("newest");
-    fireEvent.click(screen.getByRole("button", { name: "Show books" }));
-    expect(onShowBooks).toHaveBeenCalled();
-  });
-
-  it("says how many books it shows when some do not fit", () => {
-    const books = Array.from({ length: 200 }, (_, i) => book(`b${i}`));
-    setup(books);
-    expect(screen.getByText(/Showing \d+ of 200 books\./)).toBeTruthy();
-  });
-
   it("loads at most 4 cover images", () => {
     const books = Array.from({ length: 200 }, (_, i) =>
       book(`b${i}`, { coverImageUrl: `https://x/${i}.jpg` }),
     );
     const { container } = render(
-      <Bookshelf
-        books={books}
-        scopedBookId={null}
-        onSelectBook={() => {}}
-        onShowBooks={() => {}}
-      />,
+      <Bookshelf books={books} selectedBookIds={[]} onSelectBook={() => {}} />,
     );
     expect(container.querySelectorAll("img").length).toBeLessThanOrEqual(4);
     cleanup();

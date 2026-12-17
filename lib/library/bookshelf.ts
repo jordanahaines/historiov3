@@ -106,30 +106,45 @@ function byRecency(a: LibraryBook, b: LibraryBook): number {
 
 /**
  * Lays the library out as a shelf of at most two rows (one under 640px).
- * The featured book comes first, then the rest by newest highlight; books that
- * do not fit are left off. A width of 0 (not measured yet) lays out nothing.
+ * When every book fits face-out, they are all covers. Otherwise it is a mix of
+ * spines and a few covers: the featured book comes first, then the rest by
+ * newest highlight, and books that do not fit are left off. A width of 0 (not
+ * measured yet) lays out nothing.
  */
 export function layoutShelf(books: LibraryBook[], width: number): Shelf {
   const featured = featuredBook(books);
-  const result: Shelf = {
+  const empty: Shelf = {
     rows: [],
     shown: 0,
     total: books.length,
     featuredId: featured?.id ?? null,
   };
-  if (books.length === 0 || width <= 0) return result;
+  if (books.length === 0 || width <= 0) return empty;
 
-  const covers = pickCovers(books);
   const ordered = [...books].sort(byRecency);
   if (featured) {
     ordered.splice(ordered.indexOf(featured), 1);
     ordered.unshift(featured);
   }
 
+  const allCovers = place(empty, ordered, width, featured, null);
+  if (allCovers.shown === books.length) return allCovers;
+  return place(empty, ordered, width, featured, pickCovers(books));
+}
+
+/** Packs books into rows in order; `covers` null makes every book a cover. */
+function place(
+  base: Shelf,
+  ordered: LibraryBook[],
+  width: number,
+  featured: LibraryBook | null,
+  covers: Set<string> | null,
+): Shelf {
+  const result: Shelf = { ...base, rows: [] };
   const maxRows = width < NARROW_WIDTH ? 1 : 2;
   let used = 0;
   for (const book of ordered) {
-    const isCover = covers.has(book.id);
+    const isCover = covers === null || covers.has(book.id);
     const size = isCover
       ? { width: COVER_WIDTH, height: COVER_HEIGHT }
       : spineSize(book.id);
