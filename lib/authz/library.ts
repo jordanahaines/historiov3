@@ -27,13 +27,14 @@ async function loadBooks(viewerId: string): Promise<LibraryBook[]> {
     id: string;
     title: string;
     author: string | null;
+    kind: LibraryBook["kind"];
     cover_image_url: string | null;
     last_highlight_at: string | null;
     highlight_count: number;
     insight_count: number;
     latest_insight_at: string | null;
   }>(sql`
-    select b.id, b.title, b.author, b.cover_image_url,
+    select b.id, b.title, b.author, b.kind, b.cover_image_url,
       (select ${sql.raw(ISO("max(coalesce(h.annotated_at, h.created_at))"))}
          from v3.highlights h
          where h.user_id = ub.user_id and h.book_id = b.id) as last_highlight_at,
@@ -57,6 +58,7 @@ async function loadBooks(viewerId: string): Promise<LibraryBook[]> {
     id: row.id,
     title: row.title,
     author: row.author,
+    kind: row.kind,
     coverImageUrl: row.cover_image_url,
     lastHighlightAt: row.last_highlight_at,
     highlightCount: row.highlight_count,

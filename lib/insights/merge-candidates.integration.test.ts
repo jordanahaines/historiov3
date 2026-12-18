@@ -72,7 +72,7 @@ async function newUser() {
   return id;
 }
 
-/** True while some session holds the advisory lock `lockUserInsights` takes for this user. */
+/** True while some session holds the advisory lock `withUserInsightLock` takes for this user. */
 async function userLockHeld(userId: string): Promise<boolean> {
   const rows = await db.execute<{ held: boolean }>(sql`
     select exists(
@@ -296,6 +296,60 @@ describe("mergeCandidatesForHighlight", () => {
     expect(await userLockHeld(user)).toBe(false);
   });
 
+  it("a waiter holds no database connection while the lock is busy, and runs once it is free", async () => {
+    const user = await newUser();
+    let release!: () => void;
+    const holding = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const heldNow = new Promise<void>((r) => (started = r));
+    const holder = withUserInsightLock(user, async () => {
+      started();
+      await holding;
+    });
+    await heldNow;
+
+    // Many waiters at once: a blocking lock would pin one connection each.
+    const ran: number[] = [];
+    const waiters = [1, 2, 3, 4, 5, 6].map((n) =>
+      withUserInsightLock(user, async () => {
+        ran.push(n);
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    // Sessions blocked on this user's lock (scoped: other syncs may be running).
+    const [{ waiting }] = Array.from(
+      await db.execute<{ waiting: number }>(sql`
+        select count(*)::int as waiting from pg_locks
+        where locktype = 'advisory' and not granted
+          and ((classid::bigint << 32) | objid::bigint) = hashtextextended(${user}, 0)`),
+    );
+    expect(waiting).toBe(0);
+    expect(ran).toEqual([]);
+
+    release();
+    await holder;
+    await Promise.all(waiters);
+    expect(ran.sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("gives up with an error when the lock never frees up", async () => {
+    const user = await newUser();
+    let release!: () => void;
+    const holding = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const heldNow = new Promise<void>((r) => (started = r));
+    const holder = withUserInsightLock(user, async () => {
+      started();
+      await holding;
+    });
+    await heldNow;
+    await expect(
+      withUserInsightLock(user, async () => "x", { waitLimitMs: 100 }),
+    ).rejects.toThrow(/Timed out waiting for the insight lock/);
+    release();
+    await holder;
+  });
+
   it("makes no model calls while holding the user lock", async () => {
     const user = await newUser();
     const a = await createTestHighlight(user, { asin: asin() });
@@ -373,6 +427,87 @@ describe("mergeCandidatesForHighlight", () => {
     expect(all[0].description).toBe(
       "SYNTH: The liner struck an iceberg. | Radio operators sent distress calls. | More than 1,500 people died.",
     );
+  });
+
+  describe("reprocessing a highlight that already feeds an insight", () => {
+    async function reset(highlightId: string) {
+      await db
+        .update(highlights)
+        .set({ status: "pending", researchedAt: null })
+        .where(eq(highlights.id, highlightId));
+    }
+
+    it("updates its contribution in place and regenerates the description, without a new link", async () => {
+      const user = await newUser();
+      const a = await createTestHighlight(user, { asin: asin() });
+      const b = await createTestHighlight(user, { asin: asin() });
+      const d = deps("match");
+      await mergeCandidatesForHighlight(a.highlightId, [titanic], d);
+      await mergeCandidatesForHighlight(b.highlightId, [titanicAgain], d);
+
+      // a is reprocessed with its handwritten note, so it now says more.
+      await reset(a.highlightId);
+      const outcome = await mergeCandidatesForHighlight(
+        a.highlightId,
+        [{ ...titanic, description: "It struck the iceberg at 11:40 pm." }],
+        d,
+      );
+
+      expect(outcome).toMatchObject({
+        created: 0,
+        enriched: 1,
+        alreadyLinked: 0,
+      });
+      const [insight] = await userInsights(user);
+      expect(insight.description).toBe(
+        "SYNTH: It struck the iceberg at 11:40 pm. | More than 1,500 people died.",
+      );
+      const links = await db
+        .select()
+        .from(insightHighlights)
+        .where(eq(insightHighlights.insightId, insight.id));
+      expect(links).toHaveLength(2);
+    });
+
+    it("changes nothing when the reprocessed highlight says the same thing", async () => {
+      const user = await newUser();
+      const a = await createTestHighlight(user, { asin: asin() });
+      const d = deps("match");
+      await mergeCandidatesForHighlight(a.highlightId, [titanic], d);
+      const [before] = await userInsights(user);
+
+      await reset(a.highlightId);
+      const outcome = await mergeCandidatesForHighlight(
+        a.highlightId,
+        [titanic],
+        d,
+      );
+
+      expect(outcome).toMatchObject({
+        created: 0,
+        enriched: 0,
+        alreadyLinked: 1,
+      });
+      const [after] = await userInsights(user);
+      expect(after.description).toBe(before.description);
+      expect(after.lastEnrichedAt).toEqual(before.lastEnrichedAt);
+    });
+
+    it("uses a lone contribution verbatim", async () => {
+      const user = await newUser();
+      const a = await createTestHighlight(user, { asin: asin() });
+      const d = deps("match");
+      await mergeCandidatesForHighlight(a.highlightId, [titanic], d);
+      await reset(a.highlightId);
+      await mergeCandidatesForHighlight(
+        a.highlightId,
+        [{ ...titanic, description: "Reworded after the note." }],
+        d,
+      );
+      const [insight] = await userInsights(user);
+      expect(insight.description).toBe("Reworded after the note.");
+      expect(d.synthesize).not.toHaveBeenCalled();
+    });
   });
 
   it("accepts LLM-style messy dates without violating the insight checks", async () => {

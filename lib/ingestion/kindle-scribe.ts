@@ -11,11 +11,15 @@ import {
 import { getTranscriptionModel } from "@/lib/ai/model-config";
 import { ensureUserBook, findOrCreateBookByAsin } from "@/lib/authz/books";
 import {
+  addNoteIfMissing,
   createHighlights,
   findExistingExternalIds,
+  listBookHighlightsForMatching,
+  upgradeHighlightWithHandwrittenNote,
   type NewHighlightInput,
 } from "@/lib/authz/highlights";
 import { ensureBookCover } from "@/lib/books/book-covers";
+import { createHighlightMatcher } from "@/lib/ingestion/highlight-match";
 import { uploadNoteScan } from "@/lib/storage/buckets";
 
 /**
@@ -54,6 +58,11 @@ export type SaveNewHighlightsSummary = {
   bookCreated: boolean;
   highlightsFound: number;
   highlightsSaved: number;
+  /**
+   * Highlights already in the library (typically from Readwise) that gained
+   * this notebook's handwritten note and were sent back through the pipeline.
+   */
+  highlightsUpgraded: number;
   highlightsSkippedAsDuplicate: number;
 };
 
@@ -68,6 +77,12 @@ export function externalIdFor(highlight: HighlightRecord): string {
  * puts the book in their library. Safe to re-run for the same notebook: only
  * highlights whose key is new are transcribed, uploaded and inserted. Does not
  * start any processing — highlights are saved `pending`.
+ *
+ * A highlight whose text already exists in the book from another source
+ * (Readwise sync) is not inserted again. If the notebook has a handwritten
+ * note on it that the existing one lacks (Readwise can't carry those), the
+ * existing highlight is upgraded with the note and reset to `pending` so the
+ * pipeline runs again with the note; a typed note is only added if missing.
  */
 export async function saveNewHighlights(
   parsed: ParsedNotebook,
@@ -97,11 +112,46 @@ export async function saveNewHighlights(
     KINDLE_SCRIBE_SOURCE,
     candidates.map((candidate) => candidate.externalId),
   );
-  const newCandidates = candidates.filter(
+  const unseen = candidates.filter(
     (candidate) => !existingIds.has(candidate.externalId),
   );
 
-  const notesToTranscribe = newCandidates.flatMap((candidate) => {
+  // Content match against everything the user already has in this book, from
+  // any source: the Scribe key can't see a highlight that came from Readwise.
+  const pool = await listBookHighlightsForMatching(input.userId, book.id);
+  const matcher = createHighlightMatcher(
+    pool.map((entry) => ({ id: entry.id, text: entry.text })),
+  );
+  const poolById = new Map(pool.map((entry) => [entry.id, entry]));
+  const newCandidates: typeof unseen = [];
+  const matched: Array<{
+    candidate: (typeof unseen)[number];
+    existing: (typeof pool)[number];
+  }> = [];
+  for (const candidate of unseen) {
+    const hit = matcher.find(candidate.highlight.text);
+    const existing = hit ? poolById.get(hit.id) : undefined;
+    if (existing) matched.push({ candidate, existing });
+    else newCandidates.push(candidate);
+  }
+  // Handwritten notes the existing highlight doesn't have yet.
+  const upgrades = matched.filter(
+    ({ candidate, existing }) =>
+      candidate.highlight.note?.type === "handwritten" &&
+      existing.noteOrigin !== "handwritten" &&
+      // A scan already attached means an earlier send did this upgrade (the
+      // origin stays "typed" when the highlight also had a Readwise note);
+      // checking it first avoids paying for the transcription again.
+      !existing.noteImagePath,
+  );
+  // Typed notes fill a gap but don't change what the highlight means enough to re-run it.
+  const typedNotes = matched.filter(
+    ({ candidate, existing }) =>
+      candidate.highlight.note?.type === "typed" && !existing.noteText,
+  );
+
+  const needNotes = [...newCandidates, ...upgrades.map((m) => m.candidate)];
+  const notesToTranscribe = needNotes.flatMap((candidate) => {
     const note = candidate.highlight.note;
     return note?.type === "handwritten"
       ? [{ id: candidate.externalId, image: note.image }]
@@ -139,7 +189,7 @@ export async function saveNewHighlights(
   // leaves a saved highlight without its scan (uploads are upserts).
   const scanPaths = new Map<string, string>();
   if (!input.skipMediaUpload) {
-    for (const candidate of newCandidates) {
+    for (const candidate of needNotes) {
       const note = candidate.highlight.note;
       if (note?.type !== "handwritten") continue;
       scanPaths.set(
@@ -177,11 +227,36 @@ export async function saveNewHighlights(
 
   const saved = await createHighlights(newHighlightInputs);
 
+  let upgraded = 0;
+  for (const { candidate, existing } of upgrades) {
+    const noteText = transcriptions.get(candidate.externalId)?.trim();
+    if (!noteText) continue;
+    const didUpgrade = await upgradeHighlightWithHandwrittenNote(
+      input.userId,
+      existing.id,
+      {
+        noteText,
+        noteImagePath: scanPaths.get(candidate.externalId) ?? null,
+        ingestionEventId: input.ingestionEventId,
+      },
+    );
+    if (didUpgrade) upgraded += 1;
+  }
+  for (const { candidate, existing } of typedNotes) {
+    const note = candidate.highlight.note;
+    if (note?.type !== "typed") continue;
+    await addNoteIfMissing(input.userId, existing.id, {
+      text: note.text,
+      origin: "typed",
+    });
+  }
+
   return {
     bookId: book.id,
     bookCreated,
     highlightsFound: candidates.length,
     highlightsSaved: saved.length,
-    highlightsSkippedAsDuplicate: candidates.length - saved.length,
+    highlightsUpgraded: upgraded,
+    highlightsSkippedAsDuplicate: candidates.length - saved.length - upgraded,
   };
 }

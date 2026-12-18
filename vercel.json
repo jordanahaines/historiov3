@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "readwise-daily-sync": {
+      "schedule": "0 9 * * *",
+      "path": "/api/cron/readwise-sync",
+      "requestMethod": "GET"
+    }
+  }
+}

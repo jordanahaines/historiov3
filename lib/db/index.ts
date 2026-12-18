@@ -18,8 +18,8 @@ const globalForDb = globalThis as unknown as {
 
 // `prepare: false` is required — Supavisor's transaction mode doesn't support
 // prepared statements. `max` must exceed the CLI's highlight concurrency
-// (scripts/lib/process-inline.mts): merges waiting on the per-user advisory
-// lock each hold a connection.
+// (scripts/lib/process-inline.mts). Merges waiting on the per-user insight
+// lock hold no connection (they retry a try-lock), but the ones running do.
 const client =
   globalForDb.__historioPgClient ?? postgres(url, { prepare: false, max: 15 });
 

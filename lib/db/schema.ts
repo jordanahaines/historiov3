@@ -12,6 +12,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   customType,
   doublePrecision,
@@ -64,8 +65,26 @@ const geometry4326 = customType<{ data: string; driverData: string }>({
 // Enums
 // ---------------------------------------------------------------------------
 
-/** Where highlights come from. Add `readwise` here in E1.5. */
-export const importSourceEnum = v3.enum("import_source", ["kindle_scribe"]);
+/** Where highlights come from. */
+export const importSourceEnum = v3.enum("import_source", [
+  "kindle_scribe",
+  "readwise",
+]);
+
+/** What a `books` row is. Readwise brings articles, tweets and podcasts as well as books. */
+export const bookKindEnum = v3.enum("book_kind", [
+  "book",
+  "article",
+  "tweet",
+  "podcast",
+  "other",
+]);
+
+/** `needs_reconnect`: the token was revoked or failed; daily sync is paused until the user reconnects. */
+export const importConnectionStatusEnum = v3.enum("import_connection_status", [
+  "active",
+  "needs_reconnect",
+]);
 
 export const ingestionStatusEnum = v3.enum("ingestion_status", [
   "received",
@@ -140,6 +159,9 @@ export const books = v3
     asin: text("asin").unique(),
     isbn: text("isbn"),
     coverImageUrl: text("cover_image_url"),
+    // Non-book sources (Readwise articles, tweets, podcasts) are `books` rows
+    // too, so the library, map and timeline need no second concept.
+    kind: bookKindEnum("kind").notNull().default("book"),
   })
   .enableRLS();
 
@@ -360,6 +382,95 @@ export const insightHighlights = v3
     (t) => [
       unique("insight_highlights_unique").on(t.insightId, t.highlightId),
       index("insight_highlights_highlight_id_idx").on(t.highlightId),
+    ],
+  )
+  .enableRLS();
+
+// ---------------------------------------------------------------------------
+// import_connections — a user's link to a third-party source (Readwise).
+// The token is AES-256-GCM encrypted (lib/crypto/secret-box.ts); it is only
+// ever read by server code in lib/authz/ and never sent to the browser.
+// ---------------------------------------------------------------------------
+
+export const importConnections = v3
+  .table(
+    "import_connections",
+    {
+      ...baseColumns(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => profiles.id, { onDelete: "cascade" }),
+      source: importSourceEnum("source").notNull(),
+      encryptedToken: text("encrypted_token").notNull(),
+      // Unused: only Readwise books are imported. Kept to avoid a migration.
+      kinds: text("kinds")
+        .array()
+        .notNull()
+        .default(sql`'{}'::text[]`),
+      dailySync: boolean("daily_sync").notNull().default(true),
+      // Readwise's `updatedAfter` for the next incremental sync.
+      lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+      status: importConnectionStatusEnum("status").notNull().default("active"),
+      statusReason: text("status_reason"),
+    },
+    (t) => [
+      unique("import_connections_user_source_unique").on(t.userId, t.source),
+    ],
+  )
+  .enableRLS();
+
+// ---------------------------------------------------------------------------
+// import_book_refs — a third-party source id mapped to a `books` row, per user
+// (Readwise ids are only unique within one Readwise account).
+// ---------------------------------------------------------------------------
+
+export const importBookRefs = v3
+  .table(
+    "import_book_refs",
+    {
+      ...baseColumns(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => profiles.id, { onDelete: "cascade" }),
+      source: importSourceEnum("source").notNull(),
+      externalId: text("external_id").notNull(),
+      bookId: uuid("book_id")
+        .notNull()
+        .references(() => books.id, { onDelete: "cascade" }),
+    },
+    (t) => [
+      unique("import_book_refs_unique").on(t.userId, t.source, t.externalId),
+    ],
+  )
+  .enableRLS();
+
+// ---------------------------------------------------------------------------
+// import_highlight_refs — every third-party highlight id seen, mapped to the
+// highlight it resolved to (inserted, or an existing one it matched). Makes
+// re-syncs cheap and idempotent without re-running the content match.
+// ---------------------------------------------------------------------------
+
+export const importHighlightRefs = v3
+  .table(
+    "import_highlight_refs",
+    {
+      ...baseColumns(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => profiles.id, { onDelete: "cascade" }),
+      source: importSourceEnum("source").notNull(),
+      externalId: text("external_id").notNull(),
+      highlightId: uuid("highlight_id")
+        .notNull()
+        .references(() => highlights.id, { onDelete: "cascade" }),
+    },
+    (t) => [
+      unique("import_highlight_refs_unique").on(
+        t.userId,
+        t.source,
+        t.externalId,
+      ),
+      index("import_highlight_refs_highlight_id_idx").on(t.highlightId),
     ],
   )
   .enableRLS();

@@ -7,10 +7,14 @@ export type InsightStatus = "published" | "hidden";
 export type HighlightStatus =
   "pending" | "contextualized" | "researched" | "discarded" | "failed";
 
+/** What a library entry is; Readwise brings articles, tweets and podcasts as well as books. */
+export type BookKind = "book" | "article" | "tweet" | "podcast" | "other";
+
 export type LibraryBook = {
   id: string;
   title: string;
   author: string | null;
+  kind: BookKind;
   coverImageUrl: string | null;
   /** ISO timestamp of the most recent highlight (annotated, else created). */
   lastHighlightAt: string | null;

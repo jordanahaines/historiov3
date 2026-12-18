@@ -2,7 +2,14 @@ import { BookCover } from "@/components/library/BookCover";
 import { RelationTile } from "@/components/library/RelationTile";
 import { TableHeader } from "@/components/library/TableHeader";
 import { formatDate } from "@/lib/library/format-date";
-import type { LibraryBook } from "@/lib/library/types";
+import type { BookKind, LibraryBook } from "@/lib/library/types";
+
+const BOOK_KIND_LABELS: Record<Exclude<BookKind, "book">, string> = {
+  article: "Article",
+  tweet: "Tweet",
+  podcast: "Podcast",
+  other: "Other",
+};
 
 type BooksTableProps = {
   books: LibraryBook[];
@@ -35,7 +42,17 @@ export function BooksTable({
                   src={book.coverImageUrl}
                 />
                 <div className="min-w-0">
-                  <div className="font-serif text-base">{book.title}</div>
+                  <div className="font-serif text-base">
+                    {book.title}
+                    {book.kind !== "book" ? (
+                      <span
+                        data-testid="book-kind"
+                        className="text-ink-secondary border-border-strong ml-2 inline-block border px-1.5 align-middle font-sans text-[11px] leading-4"
+                      >
+                        {BOOK_KIND_LABELS[book.kind]}
+                      </span>
+                    ) : null}
+                  </div>
                   {book.author ? (
                     <div className="text-ink-secondary text-xs">
                       {book.author}

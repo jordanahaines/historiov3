@@ -1,7 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { ingestionEvents } from "@/lib/db/schema";
+import { importConnections, ingestionEvents } from "@/lib/db/schema";
 
 export type IngestionEvent = typeof ingestionEvents.$inferSelect;
 
@@ -195,4 +195,153 @@ export async function getLastImportAt(viewerId: string): Promise<Date | null> {
   `);
   const last = Array.from(rows)[0]?.last;
   return last ? new Date(last) : null;
+}
+
+/**
+ * A Readwise sync with no progress for this long is treated as dead (its
+ * workflow was lost). Measured from the event's last update, which every
+ * imported page bumps, so a long rate-limited first import is never mistaken
+ * for a dead one.
+ */
+export const READWISE_SYNC_STALE_AFTER_MS = 3 * 60 * 60 * 1000;
+
+export type ReadwiseSlot =
+  | { ok: true; event: IngestionEvent }
+  | {
+      ok: false;
+      reason: "not_connected" | "needs_reconnect" | "already_running";
+      ingestionEventId?: string;
+    };
+
+/**
+ * Claims the viewer's one Readwise sync slot: only one sync runs per user at a
+ * time. Under a per-user advisory lock it fails a sync that has been "running"
+ * far too long, refuses if another is really running, and otherwise records a
+ * new `readwise` ingestion event (no email id) for the caller to start.
+ */
+export async function claimReadwiseSyncSlot(
+  userId: string,
+): Promise<ReadwiseSlot> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`readwise-sync:${userId}`}, 0))`,
+    );
+
+    const [connection] = await tx
+      .select({ status: importConnections.status })
+      .from(importConnections)
+      .where(
+        and(
+          eq(importConnections.userId, userId),
+          eq(importConnections.source, "readwise"),
+        ),
+      )
+      .limit(1);
+    if (!connection) return { ok: false, reason: "not_connected" } as const;
+    if (connection.status !== "active") {
+      return { ok: false, reason: "needs_reconnect" } as const;
+    }
+
+    const cutoff = new Date(Date.now() - READWISE_SYNC_STALE_AFTER_MS);
+    await tx
+      .update(ingestionEvents)
+      .set({
+        status: "failed",
+        error: "The sync did not finish and was abandoned.",
+        completedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(ingestionEvents.userId, userId),
+          eq(ingestionEvents.source, "readwise"),
+          inArray(ingestionEvents.status, ["received", "processing"]),
+          lt(ingestionEvents.updatedAt, cutoff),
+        ),
+      );
+
+    const [running] = await tx
+      .select({ id: ingestionEvents.id })
+      .from(ingestionEvents)
+      .where(
+        and(
+          eq(ingestionEvents.userId, userId),
+          eq(ingestionEvents.source, "readwise"),
+          inArray(ingestionEvents.status, ["received", "processing"]),
+        ),
+      )
+      .limit(1);
+    if (running) {
+      return {
+        ok: false,
+        reason: "already_running",
+        ingestionEventId: running.id,
+      } as const;
+    }
+
+    const [event] = await tx
+      .insert(ingestionEvents)
+      .values({ userId, source: "readwise", subject: "Readwise sync" })
+      .returning();
+    return { ok: true, event } as const;
+  });
+}
+
+/** The viewer's most recent Readwise sync, for the Sources row. */
+export async function getLatestReadwiseSync(
+  viewerId: string,
+): Promise<{ id: string; at: string } | null> {
+  const [row] = await db
+    .select({ id: ingestionEvents.id, createdAt: ingestionEvents.createdAt })
+    .from(ingestionEvents)
+    .where(
+      and(
+        eq(ingestionEvents.userId, viewerId),
+        eq(ingestionEvents.source, "readwise"),
+      ),
+    )
+    .orderBy(desc(ingestionEvents.createdAt), desc(ingestionEvents.id))
+    .limit(1);
+  return row ? { id: row.id, at: row.createdAt.toISOString() } : null;
+}
+
+/** Live progress of one of the viewer's syncs, for the import dialog. */
+export type SyncProgress = {
+  status: IngestionEvent["status"];
+  error: string | null;
+  found: number;
+  imported: number;
+  alreadyInLibrary: number;
+  failed: number;
+};
+
+export async function getSyncProgressForViewer(
+  viewerId: string,
+  ingestionEventId: string,
+): Promise<SyncProgress | null> {
+  const [event] = await db
+    .select()
+    .from(ingestionEvents)
+    .where(
+      and(
+        eq(ingestionEvents.id, ingestionEventId),
+        eq(ingestionEvents.userId, viewerId),
+      ),
+    )
+    .limit(1);
+  if (!event) return null;
+  const rows = await db.execute<{ total: number; failed: number }>(sql`
+    select count(*)::int as total,
+           count(*) filter (where status = 'failed')::int as failed
+    from v3.highlights
+    where ingestion_event_id = ${ingestionEventId} and user_id = ${viewerId}
+  `);
+  const { total, failed } = Array.from(rows)[0] ?? { total: 0, failed: 0 };
+  return {
+    status: event.status,
+    error: event.error,
+    found: event.highlightsFound,
+    imported: total,
+    alreadyInLibrary: Math.max(event.highlightsFound - total, 0),
+    failed,
+  };
 }

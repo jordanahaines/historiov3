@@ -93,6 +93,21 @@ describe("RecentSyncs", () => {
     ).toBeTruthy();
   });
 
+  it("lists a Readwise sync with its icon and a dash for Book", () => {
+    render(
+      <RecentSyncs
+        syncs={[
+          sync({ source: "readwise", bookTitle: null, highlightCount: 40 }),
+        ]}
+      />,
+    );
+    const row = bodyRow();
+    expect(within(row).getByText("Readwise")).toBeTruthy(); // the source's accessible name
+    expect(row.querySelector('img[src*="readwise"]')).toBeTruthy();
+    expect(within(row).getByText("—", { selector: "td" })).toBeTruthy();
+    expect(within(row).getByText("40")).toBeTruthy();
+  });
+
   it("shows an empty state pointing to the inbound address", () => {
     render(<RecentSyncs syncs={[]} />);
     expect(screen.getByText(/inbound address above/)).toBeTruthy();

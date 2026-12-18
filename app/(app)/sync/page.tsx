@@ -3,7 +3,13 @@ import { InboundAddress } from "@/components/sync/InboundAddress";
 import { RecentSyncs } from "@/components/sync/RecentSyncs";
 import { SourcesList } from "@/components/sync/SourcesList";
 import { MarkerRule } from "@/components/library/MarkerRule";
-import { getLastImportAt, listRecentSyncs } from "@/lib/authz/ingestion-events";
+import { getReadwiseConnectionForViewer } from "@/lib/authz/import-connections";
+import {
+  getLastImportAt,
+  getLatestReadwiseSync,
+  getSyncProgressForViewer,
+  listRecentSyncs,
+} from "@/lib/authz/ingestion-events";
 import { getInboundTokenForViewer } from "@/lib/authz/profiles";
 import { requireViewer } from "@/lib/authz/viewer";
 import { inboundAddress } from "@/lib/sync/inbound-address";
@@ -28,11 +34,28 @@ function Section({
 
 export default async function SyncPage() {
   const viewer = await requireViewer();
-  const [token, syncs, lastImportAt] = await Promise.all([
-    getInboundTokenForViewer(viewer.id),
-    listRecentSyncs(viewer.id),
-    getLastImportAt(viewer.id),
-  ]);
+  const [token, syncs, lastImportAt, readwiseConnection, latestReadwiseSync] =
+    await Promise.all([
+      getInboundTokenForViewer(viewer.id),
+      listRecentSyncs(viewer.id),
+      getLastImportAt(viewer.id),
+      getReadwiseConnectionForViewer(viewer.id),
+      getLatestReadwiseSync(viewer.id),
+    ]);
+  // Counts for the Readwise row: found vs inserted, which Recent syncs doesn't carry.
+  const readwiseProgress = latestReadwiseSync
+    ? await getSyncProgressForViewer(viewer.id, latestReadwiseSync.id)
+    : null;
+  const readwiseLastSync =
+    latestReadwiseSync && readwiseProgress
+      ? {
+          at: latestReadwiseSync.at,
+          status: readwiseProgress.status,
+          error: readwiseProgress.error,
+          imported: readwiseProgress.imported,
+          alreadyInLibrary: readwiseProgress.alreadyInLibrary,
+        }
+      : null;
   const domain = process.env.INBOUND_EMAIL_DOMAIN;
   const address = token && domain ? inboundAddress(token, domain) : null;
 
@@ -46,7 +69,13 @@ export default async function SyncPage() {
         />
       </Section>
       <Section title="Sources">
-        <SourcesList lastImportAt={lastImportAt} />
+        <SourcesList
+          lastImportAt={lastImportAt}
+          readwise={{
+            connection: readwiseConnection,
+            lastSync: readwiseLastSync,
+          }}
+        />
       </Section>
       <Section title="Recent syncs">
         <RecentSyncs syncs={syncs} />
