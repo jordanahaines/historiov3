@@ -79,7 +79,7 @@ describe("LibraryView", () => {
     ).toBe("true");
     expect(screen.getByText("Fall of Constantinople")).toBeTruthy();
     // i-silk is hidden, so only two published insights count and show.
-    expect(screen.queryByText("Silk insight")).toBeNull();
+    expect(screen.queryByText("Silk trade")).toBeNull();
   });
 
   it("filters client-side by search and mirrors it to the URL", () => {
@@ -130,7 +130,12 @@ describe("LibraryView", () => {
   });
 
   it("shows no bookshelf for an empty library", () => {
-    setup("", makeActions(), { books: [], highlights: [], insights: [] });
+    setup("", makeActions(), {
+      books: [],
+      highlights: [],
+      insights: [],
+      syncs: [],
+    });
     expect(screen.queryByRole("region", { name: "Bookshelf" })).toBeNull();
   });
 
@@ -189,7 +194,12 @@ describe("LibraryView", () => {
     });
     expect(screen.getByText("Nothing matches.")).toBeTruthy();
     cleanup();
-    setup("", makeActions(), { books: [], highlights: [], insights: [] });
+    setup("", makeActions(), {
+      books: [],
+      highlights: [],
+      insights: [],
+      syncs: [],
+    });
     expect(screen.getByText(/No books yet/)).toBeTruthy();
   });
 
@@ -1092,5 +1102,46 @@ describe("Retrying a highlight", () => {
     await click(drawer.getByRole("button", { name: "Retry processing" }));
     expect(drawer.getByText("Retrying…")).toBeTruthy();
     expect(actions.retryHighlight).toHaveBeenCalledWith("h-1");
+  });
+
+  describe("sync scope", () => {
+    it("shows only that sync's highlights, with a removable chip and no navigation", () => {
+      setup("lens=highlights&sync=sync-b");
+      expect(screen.getByText(/Sync: 12 Nov, 08:30 · SPQR/)).toBeTruthy();
+      expect(screen.queryByText(/Constantinople fell/)).toBeNull();
+
+      const before = window.history.length;
+      fireEvent.click(
+        screen.getByRole("button", { name: /Remove scope Sync:/ }),
+      );
+      expect(screen.getByText(/Constantinople fell/)).toBeTruthy();
+      expect(window.location.search).not.toContain("sync=");
+      // Removing a chip narrows the view; it does not navigate away.
+      expect(window.location.pathname).toBe("/library");
+      expect(window.history.length).toBeGreaterThanOrEqual(before);
+    });
+
+    it("scopes insights through lineage and still honours Show hidden", () => {
+      setup("sync=sync-a");
+      expect(screen.getByText("Fall of Constantinople")).toBeTruthy();
+      expect(screen.queryByText("Assassination of Caesar")).toBeNull();
+      expect(screen.queryByText("Silk trade")).toBeNull();
+      fireEvent.click(screen.getByRole("switch", { name: /Show hidden/ }));
+      expect(screen.getByText("Silk trade")).toBeTruthy();
+    });
+
+    it("drops an unknown sync id from the view and URL", () => {
+      setup("lens=highlights&sync=nope");
+      expect(screen.queryByText(/Sync:/)).toBeNull();
+      expect(screen.getByText(/Constantinople fell/)).toBeTruthy();
+    });
+
+    it("lets search narrow within the sync", () => {
+      setup("lens=highlights&sync=sync-a");
+      fireEvent.change(screen.getByPlaceholderText("Search highlights"), {
+        target: { value: "zzzz" },
+      });
+      expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    });
   });
 });

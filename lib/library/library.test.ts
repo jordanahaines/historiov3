@@ -8,12 +8,17 @@ import {
   filterInsights,
   hiddenCount,
   sectionCounts,
+  syncHighlightIds,
 } from "@/lib/library/filter";
 import { EMPTY_FILTER } from "@/lib/library/filter-conditions";
 import { makeLibrary } from "@/lib/library/fixtures";
 import { highlightStatusLabel } from "@/lib/library/status-label";
 import { formatDate } from "@/lib/library/format-date";
-import { parseViewState, serializeViewState } from "@/lib/library/url-state";
+import {
+  DEFAULT_VIEW_STATE,
+  parseViewState,
+  serializeViewState,
+} from "@/lib/library/url-state";
 
 const asc = { showHidden: false, direction: "asc" as const };
 
@@ -139,6 +144,7 @@ describe("view state in the URL", () => {
       bookId: "book-silk",
       highlightId: null,
       insightId: "i-fall",
+      syncId: "sync-a",
       drawerId: null,
       showHidden: true,
       filter: EMPTY_FILTER,
@@ -163,6 +169,7 @@ describe("view state in the URL", () => {
         bookId: null,
         highlightId: null,
         insightId: null,
+        syncId: null,
         drawerId: null,
         showHidden: false,
         filter: EMPTY_FILTER,
@@ -216,5 +223,52 @@ describe("filterInsights tie-break", () => {
       { showHidden: true, direction: "asc" },
     );
     expect(asc.map((i) => i.title)).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("sync scope", () => {
+  it("filters highlights by their ingestion event", () => {
+    const { highlights } = makeLibrary();
+    expect(
+      filterHighlights(highlights, "", { syncId: "sync-a" }).map((h) => h.id),
+    ).toEqual(["h-1", "h-2"]);
+    expect(filterHighlights(highlights, "", { syncId: "none" })).toEqual([]);
+  });
+
+  it("filters insights through the sync's highlights, hidden ones aside", () => {
+    const { highlights, insights } = makeLibrary();
+    const ids = syncHighlightIds(highlights, "sync-b");
+    expect(ids).toEqual(["h-3"]);
+    expect(
+      filterInsights(
+        insights,
+        "",
+        { syncHighlightIds: ids },
+        {
+          showHidden: false,
+          direction: "asc",
+        },
+      ).map((i) => i.id),
+    ).toEqual(["i-ides"]);
+    const a = syncHighlightIds(highlights, "sync-a");
+    const shown = (showHidden: boolean) =>
+      filterInsights(
+        insights,
+        "",
+        { syncHighlightIds: a },
+        {
+          showHidden,
+          direction: "asc",
+        },
+      ).map((i) => i.id);
+    expect(shown(false)).toEqual(["i-fall"]);
+    expect(shown(true)).toContain("i-silk");
+  });
+
+  it("round-trips the sync param", () => {
+    const state = { ...DEFAULT_VIEW_STATE, syncId: "sync-a" };
+    expect(serializeViewState(state)).toBe("sync=sync-a");
+    expect(parseViewState("sync=sync-a").syncId).toBe("sync-a");
+    expect(parseViewState("").syncId).toBeNull();
   });
 });

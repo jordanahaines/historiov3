@@ -31,14 +31,31 @@ Kindle Scribe → Share → email PDF to <inbound_token>@<INBOUND_EMAIL_DOMAIN>
 
 ## Merge and enrich
 
-`lib/insights/merge-candidates.ts`, DB primitives in `lib/authz/insights.ts`. For each candidate a highlight produces:
+`lib/insights/merge-candidates.ts`, DB primitives in `lib/authz/insights.ts` (reads accept `db` or a transaction; writes take the transaction). Per highlight, in two phases (`mergeCandidatesForHighlight`):
+
+**Before the lock (no transaction, writes nothing).** For each candidate:
 
 1. **Normalize** (`lib/insights/candidate.ts`): LLM dates are range-checked so they can't violate the `insights` check constraints (bad months dropped, a day needs a month, an end month/day needs an end year, an end before the start is dropped).
 2. **Shortlist** the user's insights (any status, including `hidden`): same `type`; period overlapping after widening both sides by 1 year; if the candidate has a point, within 50 km of insights that have a location; ranked by best title/alias trigram similarity; max 5. Empty shortlist → no model call.
 3. **Judge** (`lib/ai/agents/insight-matcher.ts`): answers with a 1-based `matchIndex` and `confidence`. Only `high` confidence and an in-range index merges; an error, low confidence, or bad index creates a new insight (a duplicate is cheaper than a wrong merge). Indices are used instead of ids so the model can't mangle a UUID.
-4. **Create** a published insight, or **enrich** the match: add an `insight_highlights` row carrying this highlight's `contribution` (skipped if the pair already exists), add the candidate's title as an alias if new, regenerate `description` from _all_ contributions (`insight-synthesizer.ts`; with one contribution it's used verbatim), set `last_enriched_at`. The matched insight's own title, period and location never change.
+4. On a match, **synthesize** the regenerated `description` from _all_ the matched insight's contributions plus this highlight's (`insight-synthesizer.ts`; with one contribution it's used verbatim).
 
-Everything for one highlight — insights, links and `status = researched` — commits in one transaction holding `pg_advisory_xact_lock` on the user, so parallel highlights can't both create the same insight, and a replay is a no-op. The lock is held across the judge/synthesizer calls; fine for one user, revisit (judge outside the lock, re-shortlist inside) if it becomes a bottleneck.
+A highlight that is already `researched` or `discarded` returns before any of this, so a replay spends no model calls.
+
+**Under the lock (`pg_advisory_xact_lock` on the user, one transaction).** For each candidate, re-shortlist and compare with what the judge saw (same insights, same order, same title/aliases/description/period/place). Unchanged → reuse the verdict, and the synthesized description if the match's contributions are also unchanged. Changed (another highlight created or enriched an insight in the meantime, or an earlier candidate of this highlight did) → judge and synthesize again, here. Then **create** a published insight, or **enrich** the match: add an `insight_highlights` row carrying this highlight's `contribution` (skipped if the pair already exists), add the candidate's title as an alias if new, set `description` and `last_enriched_at`. The matched insight's own title, period and location never change.
+
+Everything for one highlight — insights, links and `status = researched` — commits in one transaction under the lock, so parallel highlights can't both create the same insight, and a replay is a no-op. Model calls run outside the lock in the common case, so highlights processed in parallel don't queue behind each other's judge calls (which used to push waiters past the database `statement_timeout`). Only a stale verdict is re-judged under the lock; that cost is paid by the highlight that raced, and the others wait only for fast DB work plus that one re-judge.
+
+## Sync page counts
+
+`/sync` lists the viewer's 50 most recent `ingestion_events` (`listRecentSyncs` in `lib/authz/ingestion-events.ts`). Counts are derived in SQL from the highlights each event imported (`highlights.ingestion_event_id`); nothing is stored on the event.
+
+- **Highlights / failed:** highlight rows of the event, and those with status `failed`. While any is `pending` or `contextualized` (or the event is `received`/`processing`) the row reads "Processing" and counts are "so far".
+- **New insights:** distinct insights whose earliest `insight_highlights` row (by `created_at`) belongs to one of the event's highlights.
+- **De-duplicated:** the other distinct insights the event's highlights link to (including one created earlier in the same run). Counted once per insight, whatever its status.
+- If the earliest-link rule ever proves unreliable (e.g. a retry re-creating links), add an explicit created-vs-merged flag on `insight_highlights` set by `merge-candidates.ts`.
+
+The Library opens scoped to one sync with `?sync=<ingestion_event_id>` (highlights by `ingestionEventId`, insights through lineage).
 
 ## Setup (one-time, manual)
 

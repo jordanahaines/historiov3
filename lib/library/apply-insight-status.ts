@@ -19,6 +19,7 @@ export function applyInsightStatus(
   const linkedHighlights = new Set(insight.highlightIds);
 
   return {
+    ...data,
     insights: data.insights.map((i) =>
       i.id === insightId ? { ...i, status } : i,
     ),

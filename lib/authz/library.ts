@@ -16,6 +16,7 @@ import type {
   LibraryData,
   LibraryHighlight,
   LibraryInsight,
+  LibrarySync,
 } from "@/lib/library/types";
 
 const ISO = (column: string) =>
@@ -75,12 +76,14 @@ async function loadHighlights(viewerId: string): Promise<LibraryHighlight[]> {
     status: HighlightStatus;
     captured_at: string;
     updated_at: string;
+    ingestion_event_id: string | null;
     insights: { id: string; title: string }[];
   }>(sql`
     select h.id, h.book_id, h.highlighted_text, h.note_text,
       (h.note_image_path is not null) as has_note_image, h.page, h.status,
       ${sql.raw(ISO("coalesce(h.annotated_at, h.created_at)"))} as captured_at,
       ${sql.raw(ISO("h.updated_at"))} as updated_at,
+      h.ingestion_event_id,
       coalesce((
         select json_agg(json_build_object('id', i.id, 'title', i.title) order by i.title)
         from v3.insight_highlights ih
@@ -103,6 +106,7 @@ async function loadHighlights(viewerId: string): Promise<LibraryHighlight[]> {
     status: row.status,
     capturedAt: row.captured_at,
     updatedAt: row.updated_at,
+    ingestionEventId: row.ingestion_event_id,
     insights: row.insights,
   }));
 }
@@ -169,11 +173,37 @@ async function loadInsights(viewerId: string): Promise<LibraryInsight[]> {
   }));
 }
 
+/** Syncs that produced any of the viewer's (active-book) highlights. */
+async function loadSyncs(viewerId: string): Promise<LibrarySync[]> {
+  const rows = await db.execute<{
+    id: string;
+    at: string;
+    book_title: string | null;
+  }>(sql`
+    select e.id, ${sql.raw(ISO("e.created_at"))} as at, b.title as book_title
+    from v3.ingestion_events e
+    left join v3.books b on b.id = e.book_id
+    where e.user_id = ${viewerId}
+      and exists (
+        select 1 from v3.highlights h
+        join v3.user_books ub
+          on ub.user_id = h.user_id and ub.book_id = h.book_id and ub.status = 'active'
+        where h.ingestion_event_id = e.id and h.user_id = e.user_id
+      )
+  `);
+  return Array.from(rows).map((row) => ({
+    id: row.id,
+    at: row.at,
+    bookTitle: row.book_title,
+  }));
+}
+
 export async function getLibrary(viewerId: string): Promise<LibraryData> {
-  const [books, highlights, insights] = await Promise.all([
+  const [books, highlights, insights, syncs] = await Promise.all([
     loadBooks(viewerId),
     loadHighlights(viewerId),
     loadInsights(viewerId),
+    loadSyncs(viewerId),
   ]);
-  return { books, highlights, insights };
+  return { books, highlights, insights, syncs };
 }

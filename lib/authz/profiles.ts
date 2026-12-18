@@ -45,3 +45,28 @@ export async function getViewerProfile(
     .limit(1);
   return profile ?? null;
 }
+
+/** The viewer's inbound-address secret. */
+export async function getInboundTokenForViewer(
+  viewerId: string,
+): Promise<string | null> {
+  const [profile] = await db
+    .select({ token: profiles.inboundToken })
+    .from(profiles)
+    .where(eq(profiles.id, viewerId))
+    .limit(1);
+  return profile?.token ?? null;
+}
+
+/** Replaces the viewer's inbound token; the old address stops working at once. */
+export async function replaceInboundTokenForViewer(
+  viewerId: string,
+  token: string,
+): Promise<boolean> {
+  const updated = await db
+    .update(profiles)
+    .set({ inboundToken: token, updatedAt: new Date() })
+    .where(eq(profiles.id, viewerId))
+    .returning({ id: profiles.id });
+  return updated.length > 0;
+}

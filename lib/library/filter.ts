@@ -51,6 +51,10 @@ export function filterHighlights(
     .filter((highlight) => !scope.bookId || highlight.bookId === scope.bookId)
     .filter(
       (highlight) =>
+        !scope.syncId || highlight.ingestionEventId === scope.syncId,
+    )
+    .filter(
+      (highlight) =>
         !scope.insightHighlightIds ||
         scope.insightHighlightIds.includes(highlight.id),
     )
@@ -90,6 +94,11 @@ export function filterInsights(
       (insight) =>
         !scope.highlightId || insight.highlightIds.includes(scope.highlightId),
     )
+    .filter(
+      (insight) =>
+        !scope.syncHighlightIds ||
+        insight.highlightIds.some((id) => scope.syncHighlightIds?.includes(id)),
+    )
     .filter((insight) =>
       matches(query, [
         insight.title,
@@ -118,4 +127,14 @@ export function sectionCounts(data: LibraryData) {
 
 export function hiddenCount(insights: LibraryInsight[]): number {
   return insights.filter((insight) => insight.status === "hidden").length;
+}
+
+/** Ids of the highlights a sync imported, for scoping insights through lineage. */
+export function syncHighlightIds(
+  highlights: LibraryHighlight[],
+  syncId: string,
+): string[] {
+  return highlights
+    .filter((highlight) => highlight.ingestionEventId === syncId)
+    .map((highlight) => highlight.id);
 }

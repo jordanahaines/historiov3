@@ -33,6 +33,8 @@ export type LibraryHighlight = {
   capturedAt: string;
   /** ISO timestamp the row last changed; used to spot a stalled highlight. */
   updatedAt: string;
+  /** The sync (ingestion event) that imported it; null for manual or CLI imports. */
+  ingestionEventId: string | null;
   /** Published insights this highlight feeds. */
   insights: { id: string; title: string }[];
 };
@@ -53,10 +55,19 @@ export type LibraryInsight = {
   bookIds: string[];
 };
 
+/** A sync that produced at least one of the viewer's highlights; labels the sync scope chip. */
+export type LibrarySync = {
+  id: string;
+  /** ISO timestamp the email arrived. */
+  at: string;
+  bookTitle: string | null;
+};
+
 export type LibraryData = {
   books: LibraryBook[];
   highlights: LibraryHighlight[];
   insights: LibraryInsight[];
+  syncs: LibrarySync[];
 };
 
 /** What the Library is scoped to, set only by relation links. */
@@ -65,4 +76,8 @@ export type Scope = {
   highlightId?: string;
   /** Show only these highlights (the ones behind one insight). */
   insightHighlightIds?: string[];
+  /** Show only highlights imported by this sync (ingestion event). */
+  syncId?: string;
+  /** Insights lens: show only insights linked to these highlights (a sync's). */
+  syncHighlightIds?: string[];
 };

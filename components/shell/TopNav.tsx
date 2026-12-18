@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 type TopNavProps = { initial: string };
 
 // Pages that don't exist yet render as muted labels, not dead links.
-const MUTED_AFTER = ["Boards", "Sync"];
+const MUTED_AFTER = ["Boards"];
 
 const itemClass = "px-3 py-1.5 text-sm";
 
@@ -14,6 +14,7 @@ export function TopNav({ initial }: TopNavProps) {
   const pathname = usePathname();
   const libraryActive = pathname.startsWith("/library");
   const mapActive = pathname.startsWith("/map");
+  const syncActive = pathname.startsWith("/sync");
 
   return (
     <header className="border-border bg-panel sticky top-0 z-30 flex h-[var(--nav-h)] items-center justify-between border-b px-6">
@@ -47,6 +48,15 @@ export function TopNav({ initial }: TopNavProps) {
               {label}
             </span>
           ))}
+          <Link
+            href="/sync"
+            aria-current={syncActive ? "page" : undefined}
+            className={`${itemClass} text-ink focus-visible:outline-link focus-visible:outline-2 ${
+              syncActive ? "bg-wash" : "hover:bg-wash/60"
+            }`}
+          >
+            Sync
+          </Link>
         </nav>
       </div>
       <div className="flex items-center gap-3">
