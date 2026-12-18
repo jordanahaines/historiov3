@@ -1,7 +1,8 @@
 import Link from "next/link";
 
+import { SourceIcon } from "@/components/sync/SourceIcon";
 import type { RecentSync } from "@/lib/authz/ingestion-events";
-import { formatDateTime } from "@/lib/library/format-date";
+import { formatSyncDateTime } from "@/lib/library/format-date";
 import { describeSync } from "@/lib/sync/sync-row";
 
 const SOURCE_LABELS: Record<RecentSync["source"], string> = {
@@ -19,9 +20,14 @@ export function RecentSyncRow({ sync }: { sync: RecentSync }) {
   return (
     <tr className="border-border border-b align-top">
       <td className="py-3 pr-4">
-        <div>{formatDateTime(sync.at)}</div>
-        <div className="text-ink-muted text-sm">
-          {SOURCE_LABELS[sync.source]}
+        <div className="flex items-center gap-2">
+          <span title={SOURCE_LABELS[sync.source]}>
+            <SourceIcon source={sync.source} />
+          </span>
+          <span className="sr-only">{SOURCE_LABELS[sync.source]}</span>
+          <span className="whitespace-nowrap">
+            {formatSyncDateTime(sync.at)}
+          </span>
         </div>
       </td>
       <td className="py-3 pr-4">{sync.bookTitle ?? "—"}</td>

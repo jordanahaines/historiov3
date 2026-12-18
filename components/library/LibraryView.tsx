@@ -14,6 +14,7 @@ import { SearchField } from "@/components/library/SearchField";
 import { SectionMenu } from "@/components/library/SectionMenu";
 import { useHighlightRetries } from "@/components/library/use-highlight-retries";
 import { useInsightStatus } from "@/components/library/use-insight-status";
+import { PAGE_WIDTH_CLASS } from "@/components/layout/page-width";
 import { formatDateTime } from "@/lib/library/format-date";
 import { applyInsightStatus } from "@/lib/library/apply-insight-status";
 import {
@@ -438,7 +439,7 @@ export function LibraryView({
 
   return (
     <div
-      className="mx-auto w-full max-w-[1400px] px-6 pb-6"
+      className={`${PAGE_WIDTH_CLASS} pb-6`}
       style={{ "--mast-h": `${mastHeight}px` } as React.CSSProperties}
     >
       <div

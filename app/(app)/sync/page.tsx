@@ -1,3 +1,4 @@
+import { PageContainer } from "@/components/layout/PageContainer";
 import { InboundAddress } from "@/components/sync/InboundAddress";
 import { RecentSyncs } from "@/components/sync/RecentSyncs";
 import { SourcesList } from "@/components/sync/SourcesList";
@@ -36,7 +37,7 @@ export default async function SyncPage() {
   const address = token && domain ? inboundAddress(token, domain) : null;
 
   return (
-    <main className="mx-auto w-full max-w-[780px] px-6 pt-10 pb-16">
+    <PageContainer>
       <h1 className="font-serif text-4xl font-bold">Sync</h1>
       <Section title="Your inbound address">
         <InboundAddress
@@ -50,6 +51,6 @@ export default async function SyncPage() {
       <Section title="Recent syncs">
         <RecentSyncs syncs={syncs} />
       </Section>
-    </main>
+    </PageContainer>
   );
 }
