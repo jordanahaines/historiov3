@@ -193,6 +193,7 @@ describe("saveNewHighlights", () => {
       text: "Handwritten highlight",
       noteText: null,
       noteOrigin: null,
+      noteImagePath: null,
       ...over,
     });
 
@@ -232,6 +233,22 @@ describe("saveNewHighlights", () => {
       };
       const summary = await saveNewHighlights(notebook([longer]), input);
       expect(summary.highlightsUpgraded).toBe(1);
+    });
+
+    it("does not transcribe again when an earlier send already attached the scan (typed note kept as origin)", async () => {
+      listBookHighlightsForMatching.mockResolvedValue([
+        readwiseCopy({
+          noteOrigin: "typed",
+          noteText: "my thought\n\nmock transcription",
+          noteImagePath: "u/earlier.png",
+        }),
+      ]);
+      createHighlights.mockResolvedValue([]);
+      const summary = await saveNewHighlights(notebook([handwritten]), input);
+      expect(transcribeNotes).not.toHaveBeenCalled();
+      expect(uploadNoteScan).not.toHaveBeenCalled();
+      expect(upgradeHighlightWithHandwrittenNote).not.toHaveBeenCalled();
+      expect(summary.highlightsUpgraded).toBe(0);
     });
 
     it("does not upgrade a highlight that already has a handwritten note", async () => {

@@ -13,9 +13,14 @@ const {
   replaceReadwiseToken,
   listDailyReadwiseUserIds,
   updateReadwiseSettings,
+  markReadwiseSynced,
 } = await import("@/lib/authz/import-connections");
-const { claimReadwiseSyncSlot, READWISE_SYNC_STALE_AFTER_MS } =
-  await import("@/lib/authz/ingestion-events");
+const {
+  claimReadwiseSyncSlot,
+  READWISE_SYNC_STALE_AFTER_MS,
+  getLatestReadwiseSync,
+  createManualIngestionEvent,
+} = await import("@/lib/authz/ingestion-events");
 const { createTestUser, deleteTestUsers } = await import("@/lib/test-utils/db");
 
 const users: string[] = [];
@@ -170,7 +175,7 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
     await db
       .update(ingestionEvents)
       .set({
-        createdAt: new Date(Date.now() - READWISE_SYNC_STALE_AFTER_MS - 60_000),
+        updatedAt: new Date(Date.now() - READWISE_SYNC_STALE_AFTER_MS - 60_000),
       })
       .where(eq(ingestionEvents.id, second.event.id));
     const third = await claimReadwiseSyncSlot(user);
@@ -196,5 +201,91 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
       resendEmailId: null,
       status: "received",
     });
+  });
+});
+
+describe("the sync cursor", () => {
+  const cursor = new Date("2026-03-01T00:00:00Z");
+  async function lastSynced(user: string) {
+    return (await getReadwiseConnectionForViewer(user))?.lastSyncedAt ?? null;
+  }
+
+  it("restarts from the beginning when a kind is added, but not when one is removed or daily sync changes", async () => {
+    const user = await newUser();
+    await saveReadwiseConnection(user, {
+      token: "t",
+      kinds: ["books", "articles"],
+      dailySync: true,
+    });
+    await markReadwiseSynced(user, cursor);
+
+    await updateReadwiseSettings(user, { kinds: ["books"], dailySync: false });
+    expect(await lastSynced(user)).toEqual(cursor);
+
+    await updateReadwiseSettings(user, {
+      kinds: ["books", "tweets"],
+      dailySync: false,
+    });
+    expect(await lastSynced(user)).toBeNull();
+  });
+
+  it("restarts from the beginning when the token is replaced or the wizard connects again", async () => {
+    const user = await newUser();
+    await saveReadwiseConnection(user, {
+      token: "t1",
+      kinds: ["books"],
+      dailySync: true,
+    });
+    await markReadwiseSynced(user, cursor);
+    await replaceReadwiseToken(user, "t2");
+    expect(await lastSynced(user)).toBeNull();
+
+    await markReadwiseSynced(user, cursor);
+    await saveReadwiseConnection(user, {
+      token: "t3",
+      kinds: ["books"],
+      dailySync: true,
+    });
+    expect(await lastSynced(user)).toBeNull();
+  });
+});
+
+describe("a long-running sync and the latest sync", () => {
+  it("is not abandoned while it keeps making progress, however long ago it began", async () => {
+    const user = await newUser();
+    await saveReadwiseConnection(user, {
+      token: "t",
+      kinds: ["books"],
+      dailySync: true,
+    });
+    const slot = await claimReadwiseSyncSlot(user);
+    if (!slot.ok) throw new Error("expected a slot");
+    await db
+      .update(ingestionEvents)
+      .set({
+        createdAt: new Date(Date.now() - 2 * READWISE_SYNC_STALE_AFTER_MS),
+      })
+      .where(eq(ingestionEvents.id, slot.event.id)); // updatedAt stays recent
+    expect(await claimReadwiseSyncSlot(user)).toMatchObject({
+      ok: false,
+      reason: "already_running",
+    });
+  });
+
+  it("finds the latest Readwise sync even behind more than 50 newer email syncs", async () => {
+    const user = await newUser();
+    await saveReadwiseConnection(user, {
+      token: "t",
+      kinds: ["books"],
+      dailySync: true,
+    });
+    const slot = await claimReadwiseSyncSlot(user);
+    if (!slot.ok) throw new Error("expected a slot");
+    for (let i = 0; i < 52; i += 1)
+      await createManualIngestionEvent(user, `scribe ${i}`);
+
+    expect((await getLatestReadwiseSync(user))?.id).toBe(slot.event.id);
+    const other = await newUser();
+    expect(await getLatestReadwiseSync(other)).toBeNull();
   });
 });

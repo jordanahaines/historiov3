@@ -46,7 +46,12 @@ export function ReadwiseProgressDialog({
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function tick() {
-      const next = await getSyncProgressAction(ingestionEventId!);
+      let next: SyncProgress | null = null;
+      try {
+        next = await getSyncProgressAction(ingestionEventId!);
+      } catch {
+        // A blip on one poll must not freeze the counts: try again next tick.
+      }
       if (cancelled) return;
       if (next) setProgress(next);
       const ended = next?.status === "completed" || next?.status === "failed";

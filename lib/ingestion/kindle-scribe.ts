@@ -138,7 +138,11 @@ export async function saveNewHighlights(
   const upgrades = matched.filter(
     ({ candidate, existing }) =>
       candidate.highlight.note?.type === "handwritten" &&
-      existing.noteOrigin !== "handwritten",
+      existing.noteOrigin !== "handwritten" &&
+      // A scan already attached means an earlier send did this upgrade (the
+      // origin stays "typed" when the highlight also had a Readwise note);
+      // checking it first avoids paying for the transcription again.
+      !existing.noteImagePath,
   );
   // Typed notes fill a gap but don't change what the highlight means enough to re-run it.
   const typedNotes = matched.filter(

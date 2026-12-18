@@ -98,6 +98,19 @@ export async function ensureUserBook(
     });
 }
 
+/** The user's status for a book, or null if it was never in their library. */
+export async function getUserBookStatus(
+  userId: string,
+  bookId: string,
+): Promise<"active" | "removed" | null> {
+  const [row] = await db
+    .select({ status: userBooks.status })
+    .from(userBooks)
+    .where(and(eq(userBooks.userId, userId), eq(userBooks.bookId, bookId)))
+    .limit(1);
+  return row?.status ?? null;
+}
+
 /** Whether the user has this book in their active library. */
 export async function userHasActiveBook(
   userId: string,

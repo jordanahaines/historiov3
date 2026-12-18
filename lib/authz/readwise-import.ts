@@ -11,7 +11,11 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { ensureUserBook, findOrCreateBookByAsin } from "@/lib/authz/books";
+import {
+  ensureUserBook,
+  findOrCreateBookByAsin,
+  getUserBookStatus,
+} from "@/lib/authz/books";
 import {
   addNoteIfMissing,
   createHighlights,
@@ -128,6 +132,17 @@ export async function importReadwiseSource(
   source: MappedSource,
 ): Promise<ReadwiseSourceSummary> {
   const { bookId } = await resolveReadwiseBook(userId, source);
+  // A book the user removed stays removed: a daily sync must not undo that
+  // (a Scribe email bringing it back is a deliberate act; a sync is not), and
+  // importing it would spend model calls on highlights they can't see.
+  if ((await getUserBookStatus(userId, bookId)) === "removed") {
+    return {
+      found: source.highlights.length,
+      new: 0,
+      alreadyInLibrary: 0,
+      notesAdded: 0,
+    };
+  }
   // Must exist before any highlight insert (highlights FK to user_books).
   await ensureUserBook(userId, bookId);
 

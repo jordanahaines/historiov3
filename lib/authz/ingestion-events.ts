@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { importConnections, ingestionEvents } from "@/lib/db/schema";
@@ -197,7 +197,12 @@ export async function getLastImportAt(viewerId: string): Promise<Date | null> {
   return last ? new Date(last) : null;
 }
 
-/** A Readwise sync that hasn't finished after this long is treated as dead (its workflow was lost). */
+/**
+ * A Readwise sync with no progress for this long is treated as dead (its
+ * workflow was lost). Measured from the event's last update, which every
+ * imported page bumps, so a long rate-limited first import is never mistaken
+ * for a dead one.
+ */
 export const READWISE_SYNC_STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 
 export type ReadwiseSlot =
@@ -250,7 +255,7 @@ export async function claimReadwiseSyncSlot(
           eq(ingestionEvents.userId, userId),
           eq(ingestionEvents.source, "readwise"),
           inArray(ingestionEvents.status, ["received", "processing"]),
-          lt(ingestionEvents.createdAt, cutoff),
+          lt(ingestionEvents.updatedAt, cutoff),
         ),
       );
 
@@ -284,9 +289,19 @@ export async function claimReadwiseSyncSlot(
 /** The viewer's most recent Readwise sync, for the Sources row. */
 export async function getLatestReadwiseSync(
   viewerId: string,
-): Promise<RecentSync | null> {
-  const syncs = await listRecentSyncs(viewerId, 50);
-  return syncs.find((sync) => sync.source === "readwise") ?? null;
+): Promise<{ id: string; at: string } | null> {
+  const [row] = await db
+    .select({ id: ingestionEvents.id, createdAt: ingestionEvents.createdAt })
+    .from(ingestionEvents)
+    .where(
+      and(
+        eq(ingestionEvents.userId, viewerId),
+        eq(ingestionEvents.source, "readwise"),
+      ),
+    )
+    .orderBy(desc(ingestionEvents.createdAt), desc(ingestionEvents.id))
+    .limit(1);
+  return row ? { id: row.id, at: row.createdAt.toISOString() } : null;
 }
 
 /** Live progress of one of the viewer's syncs, for the import dialog. */

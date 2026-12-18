@@ -65,6 +65,9 @@ export async function saveReadwiseConnection(
         dailySync: input.dailySync,
         status: "active",
         statusReason: null,
+        // Possibly a different Readwise account: start over (re-fetching is
+        // idempotent, nothing already imported is duplicated or re-researched).
+        lastSyncedAt: null,
       },
     });
 }
@@ -73,9 +76,23 @@ export async function updateReadwiseSettings(
   userId: string,
   input: { kinds: string[]; dailySync: boolean },
 ): Promise<boolean> {
+  const [current] = await db
+    .select({ kinds: importConnections.kinds })
+    .from(importConnections)
+    .where(
+      and(
+        eq(importConnections.userId, userId),
+        eq(importConnections.source, SOURCE),
+      ),
+    )
+    .limit(1);
+  if (!current) return false;
+  // Newly selected kinds have history before the cursor, so fetch from the
+  // start again; removing kinds changes nothing.
+  const addedKind = input.kinds.some((kind) => !current.kinds.includes(kind));
   const updated = await db
     .update(importConnections)
-    .set(input)
+    .set(addedKind ? { ...input, lastSyncedAt: null } : input)
     .where(
       and(
         eq(importConnections.userId, userId),
@@ -97,6 +114,8 @@ export async function replaceReadwiseToken(
       encryptedToken: encryptSecret(token),
       status: "active",
       statusReason: null,
+      // Possibly a different Readwise account: start over (idempotent).
+      lastSyncedAt: null,
     })
     .where(
       and(

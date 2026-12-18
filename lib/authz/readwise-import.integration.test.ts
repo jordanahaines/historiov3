@@ -284,6 +284,30 @@ describe("importReadwiseSource", () => {
     expect(h2.bookId).toBe(h1.bookId);
   });
 
+  it("leaves a book the user removed removed, and imports nothing into it", async () => {
+    const user = await newUser();
+    const a = asin();
+    const { bookId } = await createTestHighlight(user, {
+      asin: a,
+      text: "Something unrelated entirely.",
+    });
+    await db
+      .update(userBooks)
+      .set({ status: "removed" })
+      .where(eq(userBooks.userId, user));
+
+    const src = source({ asin: a });
+    const summary = await importReadwiseSource(user, await eventFor(user), src);
+
+    expect(summary).toMatchObject({ found: 1, new: 0 });
+    const [link] = await db
+      .select()
+      .from(userBooks)
+      .where(eq(userBooks.userId, user));
+    expect(link).toMatchObject({ bookId, status: "removed" });
+    expect(await userHighlights(user)).toHaveLength(1); // only the original
+  });
+
   it("does not insert twice when the dedup key collides", async () => {
     const user = await newUser();
     const src = source();

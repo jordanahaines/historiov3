@@ -159,11 +159,11 @@ export async function markHighlightFailed(highlightId: string): Promise<void> {
 export async function countHighlightsForEvent(
   ingestionEventId: string,
 ): Promise<number> {
-  const rows = await db
-    .select({ id: highlights.id })
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
     .from(highlights)
     .where(eq(highlights.ingestionEventId, ingestionEventId));
-  return rows.length;
+  return row?.count ?? 0;
 }
 
 /**
@@ -303,6 +303,8 @@ export type BookHighlightForMatching = {
   text: string;
   noteText: string | null;
   noteOrigin: Highlight["noteOrigin"];
+  /** Set once a handwritten note's scan is attached (the upgrade already happened). */
+  noteImagePath: string | null;
 };
 
 /** Every highlight the user has in the book, oldest first (so the earliest match wins). */
@@ -317,6 +319,7 @@ export async function listBookHighlightsForMatching(
       text: highlights.highlightedText,
       noteText: highlights.noteText,
       noteOrigin: highlights.noteOrigin,
+      noteImagePath: highlights.noteImagePath,
     })
     .from(highlights)
     .where(and(eq(highlights.userId, userId), eq(highlights.bookId, bookId)))

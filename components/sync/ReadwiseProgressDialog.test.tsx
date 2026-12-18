@@ -45,6 +45,15 @@ function dialog(id: string | null, onClose = vi.fn()) {
 }
 
 describe("ReadwiseProgressDialog", () => {
+  it("keeps polling after one poll fails", async () => {
+    getSyncProgressAction
+      .mockRejectedValueOnce(new Error("network blip"))
+      .mockResolvedValue(progress({ imported: 7 }));
+    render(dialog("ev-1"));
+    await waitFor(() => expect(screen.getByText("7")).toBeTruthy());
+    expect(getSyncProgressAction.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("stays closed without a sync and polls nothing", async () => {
     render(dialog(null));
     await new Promise((r) => setTimeout(r, POLL * 3));
