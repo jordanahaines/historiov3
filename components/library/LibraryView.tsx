@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Bookshelf } from "@/components/library/Bookshelf";
 import { BooksTable } from "@/components/library/BooksTable";
 import { FilterPopover } from "@/components/library/filter/FilterPopover";
 import { HighlightDrawer } from "@/components/library/HighlightDrawer";
@@ -19,6 +20,7 @@ import { formatDateTime } from "@/lib/library/format-date";
 import { applyInsightStatus } from "@/lib/library/apply-insight-status";
 import {
   activeCountFor,
+  type Condition,
   EMPTY_FILTER,
   type FilterState,
 } from "@/lib/library/filter-conditions";
@@ -91,6 +93,11 @@ function restoreView(search: string, data: LibraryData) {
         ? parsed.drawerId
         : null,
   };
+}
+
+/** The same Book condition the filter popover builds, so the shelf and the popover agree. */
+function bookCondition(bookId: string): Condition {
+  return { field: "book", op: "in", value: [bookId] };
 }
 
 function firstWords(text: string, count = 6): string {
@@ -274,6 +281,15 @@ export function LibraryView({
     };
   }, [drawerId]);
 
+  const selectedBookIds = [
+    ...(scopeBook ? [scopeBook.id] : []),
+    ...view.filter.conditions.flatMap((condition) =>
+      condition.field === "book" && Array.isArray(condition.value)
+        ? condition.value.filter((id): id is string => typeof id === "string")
+        : [],
+    ),
+  ];
+
   const counts = sectionCounts(data);
   const hidden = hiddenCount(data.insights);
 
@@ -419,6 +435,18 @@ export function LibraryView({
     }));
   }
 
+  function showBookInsights(bookId: string) {
+    setView((current) => ({
+      ...current,
+      lens: "insights",
+      drawerId: null,
+      bookId: null,
+      highlightId: null,
+      insightId: null,
+      filter: { join: "and", conditions: [bookCondition(bookId)] },
+    }));
+  }
+
   function showInsightHighlights(insightId: string) {
     setView((current) => ({
       ...current,
@@ -442,6 +470,13 @@ export function LibraryView({
       className={`${PAGE_WIDTH_CLASS} pb-6`}
       style={{ "--mast-h": `${mastHeight}px` } as React.CSSProperties}
     >
+      {data.books.length > 0 ? (
+        <Bookshelf
+          books={data.books}
+          selectedBookIds={selectedBookIds}
+          onSelectBook={showBookInsights}
+        />
+      ) : null}
       <div
         ref={mastRef}
         className="bg-paper sticky top-[var(--nav-h)] z-20 -mx-6 px-6 pt-5 pb-0"

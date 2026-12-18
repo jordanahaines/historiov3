@@ -17,6 +17,8 @@ export type LibraryBook = {
   highlightCount: number;
   /** Published insights linked to at least one of this book's highlights. */
   insightCount: number;
+  /** ISO timestamp of the newest published insight linked to this book (created or last enriched); null with none. */
+  latestInsightAt: string | null;
 };
 
 export type LibraryHighlight = {

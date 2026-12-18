@@ -66,6 +66,10 @@ describe("getLibrary", () => {
       highlightCount: 1,
       insightCount: 1,
     });
+    // The newest published insight's timestamp, as ISO.
+    expect(library.books[0].latestInsightAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
+    );
     expect(library.highlights.map((x) => x.id)).toEqual([a.highlightId]);
     expect(library.highlights[0].insights.map((i) => i.id)).toEqual([
       a.insightId,
@@ -104,6 +108,7 @@ describe("getLibrary", () => {
     await setInsightStatusForViewer(a.userId, a.insightId, "hidden");
     const library = await getLibrary(a.userId);
     expect(library.books[0].insightCount).toBe(0);
+    expect(library.books[0].latestInsightAt).toBeNull();
     expect(library.highlights[0].insights).toEqual([]);
     expect(library.insights[0].status).toBe("hidden");
   });

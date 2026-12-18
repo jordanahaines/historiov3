@@ -48,9 +48,24 @@ function setup(search = "", actions = makeActions(), data = makeLibrary()) {
   return actions;
 }
 
-beforeEach(() => window.history.replaceState(null, "", "/library"));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/library");
+  // jsdom has no layout; give the bookshelf band a width.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 1000,
+    height: 0,
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 1000,
+    bottom: 0,
+    toJSON: () => ({}),
+  });
+});
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -96,6 +111,27 @@ describe("LibraryView", () => {
     fireEvent.click(screen.getByRole("button", { name: /Remove scope/ }));
     expect(screen.getByText(/Ides of March/)).toBeTruthy();
     expect(window.location.search).not.toContain("book=");
+  });
+
+  it("a bookshelf book filters Insights by Book, like the filter popover, with no scope chip", () => {
+    setup("lens=books");
+    fireEvent.click(screen.getByRole("button", { name: "SPQR, Mary Beard" }));
+    expect(screen.getByPlaceholderText("Search insights")).toBeTruthy();
+    expect(screen.queryByText("Fall of Constantinople")).toBeNull();
+    expect(screen.getByText("Assassination of Caesar")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Remove scope/ })).toBeNull();
+    expect(window.location.search).not.toContain("book=");
+    expect(window.location.search).toContain("book-rome");
+    expect(
+      screen
+        .getByRole("button", { name: "SPQR, Mary Beard" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("shows no bookshelf for an empty library", () => {
+    setup("", makeActions(), { books: [], highlights: [], insights: [] });
+    expect(screen.queryByRole("region", { name: "Bookshelf" })).toBeNull();
   });
 
   it("an insight's highlight badge opens Highlights scoped to it", () => {

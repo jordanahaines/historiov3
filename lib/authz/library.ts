@@ -31,6 +31,7 @@ async function loadBooks(viewerId: string): Promise<LibraryBook[]> {
     last_highlight_at: string | null;
     highlight_count: number;
     insight_count: number;
+    latest_insight_at: string | null;
   }>(sql`
     select b.id, b.title, b.author, b.cover_image_url,
       (select ${sql.raw(ISO("max(coalesce(h.annotated_at, h.created_at))"))}
@@ -42,7 +43,12 @@ async function loadBooks(viewerId: string): Promise<LibraryBook[]> {
          from v3.highlights h
          join v3.insight_highlights ih on ih.highlight_id = h.id
          join v3.insights i on i.id = ih.insight_id and i.status = 'published'
-         where h.user_id = ub.user_id and h.book_id = b.id) as insight_count
+         where h.user_id = ub.user_id and h.book_id = b.id) as insight_count,
+      (select ${sql.raw(ISO("max(greatest(i.created_at, coalesce(i.last_enriched_at, i.created_at)))"))}
+         from v3.highlights h
+         join v3.insight_highlights ih on ih.highlight_id = h.id
+         join v3.insights i on i.id = ih.insight_id and i.status = 'published'
+         where h.user_id = ub.user_id and h.book_id = b.id) as latest_insight_at
     from v3.user_books ub
     join v3.books b on b.id = ub.book_id
     where ub.user_id = ${viewerId} and ub.status = 'active'
@@ -55,6 +61,7 @@ async function loadBooks(viewerId: string): Promise<LibraryBook[]> {
     lastHighlightAt: row.last_highlight_at,
     highlightCount: row.highlight_count,
     insightCount: row.insight_count,
+    latestInsightAt: row.latest_insight_at,
   }));
 }
 
