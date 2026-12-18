@@ -38,8 +38,21 @@ async function toStep2() {
   fireEvent.change(screen.getByLabelText("Access token"), {
     target: { value: "my-readwise-token" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Check token" }));
+  const check = screen.getByRole("button", {
+    name: "Check token",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(check.disabled).toBe(false));
+  fireEvent.click(check);
   await screen.findByText("What should we import?");
+}
+
+/** Back is disabled while the check-token transition is still settling; wait for it. */
+async function clickBack() {
+  const back = screen.getByRole("button", {
+    name: "Back",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(back.disabled).toBe(false));
+  fireEvent.click(back);
 }
 
 beforeEach(() => {
@@ -188,7 +201,7 @@ describe("ReadwiseWizard", () => {
   it("goes back a step keeping the token, and closing clears it and returns to step 1", async () => {
     const { onClose } = setup();
     await toStep2();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await clickBack();
     expect(screen.getByText("Connect Readwise")).toBeTruthy();
     expect(
       (screen.getByLabelText("Access token") as HTMLInputElement).value,
