@@ -9,6 +9,7 @@ import type { TypedCandidate } from "@/lib/insights/candidate";
 const { db } = await import("@/lib/db");
 const { highlights, insightHighlights, insights } =
   await import("@/lib/db/schema");
+const { withUserInsightLock } = await import("@/lib/authz/insights");
 const { mergeCandidatesForHighlight } =
   await import("@/lib/insights/merge-candidates");
 const {
@@ -69,6 +70,18 @@ async function newUser() {
   const id = await createTestUser();
   users.push(id);
   return id;
+}
+
+/** True while some session holds the advisory lock `lockUserInsights` takes for this user. */
+async function userLockHeld(userId: string): Promise<boolean> {
+  const rows = await db.execute<{ held: boolean }>(sql`
+    select exists(
+      select 1 from pg_locks
+      where locktype = 'advisory' and granted
+        and ((classid::bigint << 32) | objid::bigint) = hashtextextended(${userId}, 0)
+    ) as held
+  `);
+  return Array.from(rows)[0].held;
 }
 
 async function userInsights(userId: string) {
@@ -164,6 +177,8 @@ describe("mergeCandidatesForHighlight", () => {
     );
 
     expect(again.skipped).toBe(true);
+    expect(d.judge).not.toHaveBeenCalled();
+    expect(d.synthesize).not.toHaveBeenCalled();
     expect(await userInsights(user)).toHaveLength(1);
   });
 
@@ -268,6 +283,96 @@ describe("mergeCandidatesForHighlight", () => {
       .from(insightHighlights)
       .where(eq(insightHighlights.insightId, all[0].id));
     expect(links).toHaveLength(3);
+  });
+
+  it("the lock probe sees the lock when it is held (control)", async () => {
+    const user = await newUser();
+    expect(await userLockHeld(user)).toBe(false);
+    let heldInside = false;
+    await withUserInsightLock(user, async () => {
+      heldInside = await userLockHeld(user);
+    });
+    expect(heldInside).toBe(true);
+    expect(await userLockHeld(user)).toBe(false);
+  });
+
+  it("makes no model calls while holding the user lock", async () => {
+    const user = await newUser();
+    const a = await createTestHighlight(user, { asin: asin() });
+    const b = await createTestHighlight(user, { asin: asin() });
+    const heldDuring: boolean[] = [];
+    const base = deps("match");
+    const probed = {
+      judge: vi.fn<MergeDeps["judge"]>(async (input) => {
+        heldDuring.push(await userLockHeld(user));
+        return base.judge(input);
+      }),
+      synthesize: vi.fn<MergeDeps["synthesize"]>(async (input) => {
+        heldDuring.push(await userLockHeld(user));
+        return base.synthesize(input);
+      }),
+    } satisfies MergeDeps;
+
+    await mergeCandidatesForHighlight(a.highlightId, [titanic], probed);
+    await mergeCandidatesForHighlight(b.highlightId, [titanicAgain], probed);
+
+    // The second merge needed both a judge call and a synthesis.
+    expect(probed.judge).toHaveBeenCalledTimes(1);
+    expect(probed.synthesize).toHaveBeenCalledTimes(1);
+    expect(heldDuring).toEqual([false, false]);
+  });
+
+  it("reuses the pre-lock verdict when nothing changed under it", async () => {
+    const user = await newUser();
+    const a = await createTestHighlight(user, { asin: asin() });
+    const b = await createTestHighlight(user, { asin: asin() });
+    const d = deps("match");
+
+    await mergeCandidatesForHighlight(a.highlightId, [titanic], d);
+    await mergeCandidatesForHighlight(b.highlightId, [titanicAgain], d);
+
+    // One judge call and one synthesis in total: not repeated inside the lock.
+    expect(d.judge).toHaveBeenCalledTimes(1);
+    expect(d.synthesize).toHaveBeenCalledTimes(1);
+  });
+
+  it("judges again under the lock when another highlight enriched the match meanwhile", async () => {
+    const user = await newUser();
+    const a = await createTestHighlight(user, { asin: asin() });
+    const b = await createTestHighlight(user, { asin: asin() });
+    const c = await createTestHighlight(user, { asin: asin() });
+    const base = deps("match");
+    await mergeCandidatesForHighlight(a.highlightId, [titanic], base);
+
+    // While b's judge runs (outside the lock), c enriches the same insight, so
+    // the options b's verdict was based on are stale by the time b gets the lock.
+    let raced = false;
+    const judge = vi.fn<MergeDeps["judge"]>(async (input) => {
+      if (!raced) {
+        raced = true;
+        await mergeCandidatesForHighlight(
+          c.highlightId,
+          [{ ...titanic, description: "Radio operators sent distress calls." }],
+          base,
+        );
+      }
+      return base.judge(input);
+    });
+
+    const outcome = await mergeCandidatesForHighlight(
+      b.highlightId,
+      [titanicAgain],
+      { judge, synthesize: base.synthesize },
+    );
+
+    expect(outcome).toMatchObject({ created: 0, enriched: 1 });
+    expect(judge).toHaveBeenCalledTimes(2); // once before the lock, once under it
+    const all = await userInsights(user);
+    expect(all).toHaveLength(1);
+    // The description was regenerated from all three contributions.
+    expect(all[0].description).toBe(
+      "SYNTH: The liner struck an iceberg. | Radio operators sent distress calls. | More than 1,500 people died.",
+    );
   });
 
   it("accepts LLM-style messy dates without violating the insight checks", async () => {

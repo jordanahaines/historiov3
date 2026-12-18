@@ -3,13 +3,14 @@
  * is scoped by `userId` (or by an id the caller already resolved for that
  * user) — insights are per-user and are never matched across users.
  *
- * The primitives take a transaction handle so the orchestrator
- * (lib/insights/merge-candidates.ts) can run shortlist -> judge -> write
- * under one per-user advisory lock.
+ * The writes take a transaction handle so the orchestrator
+ * (lib/insights/merge-candidates.ts) can commit them under one per-user
+ * advisory lock. The reads accept either `db` or a transaction, so the slow
+ * shortlist -> judge -> synthesize work can run before the lock is taken.
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 
-import type { Tx } from "@/lib/authz/db-types";
+import type { DbExecutor, Tx } from "@/lib/authz/db-types";
 import { db } from "@/lib/db";
 import { highlights, insightHighlights, insights } from "@/lib/db/schema";
 import type { NormalizedCandidate } from "@/lib/insights/candidate";
@@ -55,7 +56,7 @@ export async function lockUserInsights(tx: Tx, userId: string): Promise<void> {
  * Includes hidden insights so a dismissed insight is linked to, not recreated.
  */
 export async function shortlistInsightCandidates(
-  tx: Tx,
+  tx: DbExecutor,
   userId: string,
   candidate: NormalizedCandidate,
 ): Promise<ShortlistedInsight[]> {
@@ -160,7 +161,7 @@ export async function linkHighlightToInsight(
 
 /** Every contribution to an insight, oldest first. */
 export async function listInsightContributions(
-  tx: Tx,
+  tx: DbExecutor,
   insightId: string,
 ): Promise<string[]> {
   const rows = await tx
@@ -172,7 +173,7 @@ export async function listInsightContributions(
 }
 
 export async function getInsightForEnrichment(
-  tx: Tx,
+  tx: DbExecutor,
   insightId: string,
 ): Promise<Pick<Insight, "id" | "type" | "title" | "aliases"> | null> {
   const [insight] = await tx
@@ -224,7 +225,7 @@ export async function applyInsightEnrichment(
  * returns it. A highlight already `researched` (a replayed step) returns null.
  */
 export async function getHighlightToResearch(
-  tx: Tx,
+  tx: DbExecutor,
   highlightId: string,
 ): Promise<{ id: string; userId: string } | null> {
   const [row] = await tx
