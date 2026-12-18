@@ -130,7 +130,12 @@ describe("LibraryView", () => {
   });
 
   it("shows no bookshelf for an empty library", () => {
-    setup("", makeActions(), { books: [], highlights: [], insights: [] });
+    setup("", makeActions(), {
+      books: [],
+      highlights: [],
+      insights: [],
+      syncs: [],
+    });
     expect(screen.queryByRole("region", { name: "Bookshelf" })).toBeNull();
   });
 
