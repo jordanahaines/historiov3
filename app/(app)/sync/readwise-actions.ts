@@ -14,7 +14,7 @@ import {
   getSyncProgressForViewer,
   type SyncProgress,
 } from "@/lib/authz/ingestion-events";
-import { getViewer } from "@/lib/authz/viewer";
+import { getViewer, getWritableViewer } from "@/lib/authz/viewer";
 import {
   createReadwiseClient,
   ReadwiseUnavailableError,
@@ -47,7 +47,7 @@ const BAD_TOKEN: Failure = {
 export async function checkReadwiseTokenAction(
   token: string,
 ): Promise<{ ok: true; counts: BookCounts } | Failure> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const parsed = tokenSchema.safeParse(token);
   if (!parsed.success) return BAD_TOKEN;
@@ -85,7 +85,7 @@ export async function connectReadwiseAction(input: {
   token: string;
   dailySync: boolean;
 }): Promise<{ ok: true; ingestionEventId: string } | Failure> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const token = tokenSchema.safeParse(input.token);
   const settings = settingsSchema.safeParse(input);
@@ -122,7 +122,7 @@ export async function connectReadwiseAction(input: {
 export async function syncReadwiseNowAction(): Promise<
   { ok: true; ingestionEventId: string } | Failure
 > {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const started = await startReadwiseSync(viewer.id);
   revalidatePath("/sync");
@@ -151,7 +151,7 @@ export async function getSyncProgressAction(
 export async function updateReadwiseSettingsAction(input: {
   dailySync: boolean;
 }): Promise<{ ok: true } | Failure> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const settings = settingsSchema.safeParse(input);
   if (!settings.success) {
@@ -171,7 +171,7 @@ export async function updateReadwiseSettingsAction(input: {
 export async function replaceReadwiseTokenAction(
   token: string,
 ): Promise<{ ok: true } | Failure> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const parsed = tokenSchema.safeParse(token);
   if (!parsed.success) return BAD_TOKEN;
@@ -193,7 +193,7 @@ export async function replaceReadwiseTokenAction(
 export async function disconnectReadwiseAction(): Promise<
   { ok: true } | Failure
 > {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return NOT_SIGNED_IN;
   await deleteReadwiseConnection(viewer.id);
   revalidatePath("/sync");

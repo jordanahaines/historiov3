@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/authz/viewer", () => ({ getViewer: vi.fn() }));
+vi.mock("@/lib/authz/viewer", () => {
+  const getViewer = vi.fn(); // writes and reads share one stub
+  return { getViewer, getWritableViewer: getViewer };
+});
 vi.mock("@/lib/authz/insights", () => ({ setInsightStatusForViewer: vi.fn() }));
 vi.mock("@/lib/authz/highlights", () => ({
   claimHighlightRetryForViewer: vi.fn(),
@@ -38,7 +41,11 @@ import {
 } from "./actions";
 
 const ID = "6f1f3f0e-5f0e-4b1e-9a55-0d6f3c3a1a11";
-const viewer = { id: "3b9d6c1e-2a47-4f3b-8c15-7e0a9d4b5f62", displayName: "T" };
+const viewer = {
+  id: "3b9d6c1e-2a47-4f3b-8c15-7e0a9d4b5f62",
+  displayName: "T",
+  readOnly: false,
+};
 
 beforeEach(() => vi.resetAllMocks());
 

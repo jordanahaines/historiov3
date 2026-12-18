@@ -7,45 +7,36 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/authz/profiles", () => ({ getViewerProfile: vi.fn() }));
 
-import {
-  requireViewer,
-  resetViewerWarningForTests,
-  resolveViewer,
-} from "./viewer";
+import { getWritableViewer, requireViewer, resolveViewer } from "./viewer";
 import { getViewerProfile } from "@/lib/authz/profiles";
 
 const ID = "3b9d6c1e-2a47-4f3b-8c15-7e0a9d4b5f62";
 const profile = { id: ID, displayName: "Test" };
+const writable = { ...profile, readOnly: false };
 
 beforeEach(() => {
-  resetViewerWarningForTests();
   vi.restoreAllMocks();
 });
 
 describe("resolveViewer", () => {
-  it("loads the forced user outside production", async () => {
+  it("loads the forced user, writable, on preview and locally", async () => {
     const loadProfile = vi.fn().mockResolvedValue(profile);
-    const viewer = await resolveViewer({
-      forcedId: ID,
-      vercelEnv: "preview",
-      loadProfile,
-    });
-    expect(viewer).toEqual(profile);
+    for (const vercelEnv of ["preview", "development", undefined]) {
+      expect(
+        await resolveViewer({ forcedId: ID, vercelEnv, loadProfile }),
+      ).toEqual(writable);
+    }
     expect(loadProfile).toHaveBeenCalledWith(ID);
   });
 
-  it("refuses on production and never loads the profile", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const loadProfile = vi.fn();
+  it("shows the forced user on production as a read-only demo", async () => {
+    const loadProfile = vi.fn().mockResolvedValue(profile);
     const viewer = await resolveViewer({
       forcedId: ID,
       vercelEnv: "production",
       loadProfile,
     });
-    expect(viewer).toBeNull();
-    expect(loadProfile).not.toHaveBeenCalled();
-    await resolveViewer({ forcedId: ID, vercelEnv: "production", loadProfile });
-    expect(error).toHaveBeenCalledTimes(1);
+    expect(viewer).toEqual({ ...profile, readOnly: true });
   });
 
   it("returns null when the id is missing or not a uuid", async () => {
@@ -79,7 +70,19 @@ describe("requireViewer", () => {
     vi.stubEnv("FORCED_VIEWER_ID", ID);
     vi.stubEnv("VERCEL_ENV", "development");
     vi.mocked(getViewerProfile).mockResolvedValue(profile);
-    await expect(requireViewer()).resolves.toEqual(profile);
+    await expect(requireViewer()).resolves.toEqual(writable);
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("getWritableViewer", () => {
+  it("is null for the read-only production demo, the viewer otherwise", async () => {
+    vi.stubEnv("FORCED_VIEWER_ID", ID);
+    vi.mocked(getViewerProfile).mockResolvedValue(profile);
+    vi.stubEnv("VERCEL_ENV", "production");
+    await expect(getWritableViewer()).resolves.toBeNull();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    await expect(getWritableViewer()).resolves.toEqual(writable);
     vi.unstubAllEnvs();
   });
 });
