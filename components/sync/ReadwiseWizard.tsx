@@ -41,6 +41,7 @@ export function ReadwiseWizard({
   const [dailySync, setDailySync] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [importing, setImporting] = useState(false);
 
   function close() {
     setStep(1);
@@ -66,8 +67,10 @@ export function ReadwiseWizard({
 
   function startImport() {
     setError(null);
+    setImporting(true);
     startTransition(async () => {
       const result = await connectReadwiseAction({ token, dailySync });
+      setImporting(false);
       if (result.ok) {
         onImportStarted(result.ingestionEventId);
         close();
@@ -113,7 +116,7 @@ export function ReadwiseWizard({
               onClick={startImport}
               className={primaryButton}
             >
-              {pending ? "Starting…" : "Import highlights"}
+              {importing ? "Starting…" : "Import highlights"}
             </button>
           )}
         </>

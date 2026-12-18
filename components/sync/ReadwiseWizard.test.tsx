@@ -38,6 +38,11 @@ async function toStep2() {
   await waitFor(() => expect(check.disabled).toBe(false));
   fireEvent.click(check);
   await screen.findByText("Ready to import");
+  // The button reads "Starting…" until the check-token transition settles.
+  const importButton = (await screen.findByRole("button", {
+    name: "Import highlights",
+  })) as HTMLButtonElement;
+  await waitFor(() => expect(importButton.disabled).toBe(false));
 }
 
 /** Back is disabled while the check-token transition is still settling; wait for it. */

@@ -33,6 +33,7 @@ import {
   DEFAULT_CONCURRENCY,
   processHighlightsInline,
 } from "./lib/process-inline.mjs";
+import { failOnSignal } from "./lib/fail-on-signal.mjs";
 import { withRateLimitRetry } from "./lib/retry-rate-limit.mjs";
 
 const USAGE =
@@ -86,16 +87,29 @@ async function main() {
     startHighlightWorkflows: async () => 0,
   };
 
-  const result = await orchestrateReadwiseSync(
-    {
+  // An interrupt during the import must not leave the event "processing": that
+  // would block every Readwise sync for this user until the stale window passes.
+  const guard = failOnSignal((signal) =>
+    steps.fail({
       ingestionEventId: slot.event.id,
-      userId: profile.id,
-      limit,
-      book: values.book,
-      ignoreCursor: true,
-    },
-    steps,
+      message: `The CLI run was interrupted (${signal}).`,
+    }),
   );
+  let result;
+  try {
+    result = await orchestrateReadwiseSync(
+      {
+        ingestionEventId: slot.event.id,
+        userId: profile.id,
+        limit,
+        book: values.book,
+        ignoreCursor: true,
+      },
+      steps,
+    );
+  } finally {
+    guard.release();
+  }
   const pending = await listPendingHighlightIdsForEvent(slot.event.id);
   log(
     `Import complete: ${result.highlightsFound} highlight(s) considered, ${pending.length} new and awaiting processing.`,
