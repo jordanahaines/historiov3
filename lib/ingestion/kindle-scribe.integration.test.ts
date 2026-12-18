@@ -150,7 +150,6 @@ describe("Scribe import after a Readwise sync (handwritten notes upgrade)", () =
     const rwEvent = await createManualIngestionEvent(user, "readwise");
     await importReadwiseSource(user, rwEvent.id, {
       externalId: "1",
-      category: "books",
       kind: "book",
       title: "The Silk Roads",
       author: "Peter Frankopan",

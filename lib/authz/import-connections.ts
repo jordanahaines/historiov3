@@ -15,7 +15,6 @@ const SOURCE = "readwise" as const;
 export type ConnectionSummary = {
   status: "active" | "needs_reconnect";
   statusReason: string | null;
-  kinds: string[];
   dailySync: boolean;
   lastSyncedAt: Date | null;
 };
@@ -27,7 +26,6 @@ export async function getReadwiseConnectionForViewer(
     .select({
       status: importConnections.status,
       statusReason: importConnections.statusReason,
-      kinds: importConnections.kinds,
       dailySync: importConnections.dailySync,
       lastSyncedAt: importConnections.lastSyncedAt,
     })
@@ -45,7 +43,7 @@ export async function getReadwiseConnectionForViewer(
 /** Saves (or replaces) the viewer's Readwise connection. Replacing a token keeps the sync cursor. */
 export async function saveReadwiseConnection(
   userId: string,
-  input: { token: string; kinds: string[]; dailySync: boolean },
+  input: { token: string; dailySync: boolean },
 ): Promise<void> {
   const encryptedToken = encryptSecret(input.token);
   await db
@@ -54,14 +52,12 @@ export async function saveReadwiseConnection(
       userId,
       source: SOURCE,
       encryptedToken,
-      kinds: input.kinds,
       dailySync: input.dailySync,
     })
     .onConflictDoUpdate({
       target: [importConnections.userId, importConnections.source],
       set: {
         encryptedToken,
-        kinds: input.kinds,
         dailySync: input.dailySync,
         status: "active",
         statusReason: null,
@@ -74,25 +70,11 @@ export async function saveReadwiseConnection(
 
 export async function updateReadwiseSettings(
   userId: string,
-  input: { kinds: string[]; dailySync: boolean },
+  input: { dailySync: boolean },
 ): Promise<boolean> {
-  const [current] = await db
-    .select({ kinds: importConnections.kinds })
-    .from(importConnections)
-    .where(
-      and(
-        eq(importConnections.userId, userId),
-        eq(importConnections.source, SOURCE),
-      ),
-    )
-    .limit(1);
-  if (!current) return false;
-  // Newly selected kinds have history before the cursor, so fetch from the
-  // start again; removing kinds changes nothing.
-  const addedKind = input.kinds.some((kind) => !current.kinds.includes(kind));
   const updated = await db
     .update(importConnections)
-    .set(addedKind ? { ...input, lastSyncedAt: null } : input)
+    .set({ dailySync: input.dailySync })
     .where(
       and(
         eq(importConnections.userId, userId),
@@ -141,12 +123,11 @@ export async function deleteReadwiseConnection(userId: string): Promise<void> {
 
 export type SyncConnection = {
   token: string;
-  kinds: string[];
   lastSyncedAt: Date | null;
   status: "active" | "needs_reconnect";
 };
 
-/** For sync steps only: the decrypted token plus what to import. */
+/** For sync steps only: the decrypted token plus the sync cursor. */
 export async function getReadwiseConnectionForSync(
   userId: string,
 ): Promise<SyncConnection | null> {
@@ -163,7 +144,6 @@ export async function getReadwiseConnectionForSync(
   if (!row) return null;
   return {
     token: decryptSecret(row.encryptedToken),
-    kinds: row.kinds,
     lastSyncedAt: row.lastSyncedAt,
     status: row.status,
   };

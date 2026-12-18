@@ -3,6 +3,7 @@ import { start } from "workflow/api";
 import { getWorld } from "workflow/runtime";
 
 import {
+  emptyExportSyncWorkflow,
   paginatedSyncWorkflow,
   rateLimitedSyncWorkflow,
   revokedTokenSyncWorkflow,
@@ -24,6 +25,8 @@ describe("Readwise sync orchestration", () => {
       highlightWorkflowsStarted: 5,
     });
     const names = await stepNames(run.runId);
+    // Two scan pages find the recent highlights, then the import pages through.
+    expect(names.filter((n) => n === "scanTwoPages")).toHaveLength(2);
     expect(names.filter((n) => n === "importThreePages")).toHaveLength(3);
     expect(names).toEqual(
       expect.arrayContaining(["begin", "startHighlightWorkflows", "complete"]),
@@ -49,5 +52,16 @@ describe("Readwise sync orchestration", () => {
     expect(names.filter((n) => n === "importRevoked")).toHaveLength(1);
     expect(names).toContain("fail");
     expect(names).not.toContain("complete");
+  });
+
+  it("imports nothing, but still completes, when the export has no highlights", async () => {
+    const run = await start(emptyExportSyncWorkflow, ["ev-4"]);
+
+    await expect(run.returnValue).resolves.toMatchObject({
+      highlightsFound: 0,
+    });
+    const names = await stepNames(run.runId);
+    expect(names).not.toContain("importThreePages");
+    expect(names).toContain("complete");
   });
 });

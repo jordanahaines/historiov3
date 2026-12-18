@@ -35,7 +35,6 @@ const { ReadwiseSource } = await import("@/components/sync/ReadwiseSource");
 const active = {
   status: "active" as const,
   statusReason: null,
-  kinds: ["books", "articles"],
   dailySync: true,
   lastSyncedAt: new Date("2026-11-09T14:02:00Z"),
 };
@@ -138,18 +137,11 @@ describe("ReadwiseSource", () => {
     );
   });
 
-  it("Settings opens the settings dialog with the saved kinds", async () => {
+  it("Settings opens the settings dialog", async () => {
     row({ connection: active, lastSync });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByText("Readwise settings")).toBeTruthy();
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes.map((b) => b.checked)).toEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 
   it("Disconnect asks first, then deletes the connection", async () => {

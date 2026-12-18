@@ -13,31 +13,14 @@ const API = "https://readwise.io/api/v2";
 
 export type BookKind = typeof books.$inferSelect.kind;
 
-/** Readwise's categories, as the wizard's "kinds" and the API's `category`. */
-export const READWISE_CATEGORIES = [
-  "books",
-  "articles",
-  "tweets",
-  "podcasts",
-  "supplementals",
-] as const;
-export type ReadwiseCategory = (typeof READWISE_CATEGORIES)[number];
+/**
+ * Only Readwise's "books" category is imported: its highlights are the ones
+ * that become Insights. Articles, tweets, podcasts and notes are left behind.
+ */
+export const READWISE_BOOKS_CATEGORY = "books" as const;
 
-export const CATEGORY_LABELS: Record<ReadwiseCategory, string> = {
-  books: "Books",
-  articles: "Articles",
-  tweets: "Tweets",
-  podcasts: "Podcasts",
-  supplementals: "Notes and other highlights",
-};
-
-const CATEGORY_KIND: Record<ReadwiseCategory, BookKind> = {
-  books: "book",
-  articles: "article",
-  tweets: "tweet",
-  podcasts: "podcast",
-  supplementals: "other",
-};
+/** How many of the most recent highlights one sync considers (the cost cap). */
+export const READWISE_SYNC_LIMIT = 100;
 
 export const UNSORTED_TITLE = "Unsorted Readwise notes";
 /** The per-user `import_book_refs` key of the "Unsorted Readwise notes" entry. */
@@ -115,11 +98,8 @@ export type ExportPage = {
   sources: ExportSource[];
 };
 
-/** Sources and highlights per category, for the wizard's counts. */
-export type CategoryCounts = Record<
-  ReadwiseCategory,
-  { sources: number; highlights: number }
->;
+/** Books and highlights in the user's Readwise account, for the wizard. */
+export type BookCounts = { sources: number; highlights: number };
 
 // ---------------------------------------------------------------------------
 // Client
@@ -128,7 +108,7 @@ export type CategoryCounts = Record<
 export type ReadwiseClient = {
   /** True if the token is valid; throws ReadwiseUnavailableError on an outage. */
   validateToken(): Promise<boolean>;
-  countByCategory(): Promise<CategoryCounts>;
+  countBooks(): Promise<BookCounts>;
   fetchExportPage(input: {
     updatedAfter: Date | null;
     cursor: string | null;
@@ -190,21 +170,18 @@ export function createReadwiseClient(
       }
     },
 
-    async countByCategory() {
-      const counts = Object.fromEntries(
-        READWISE_CATEGORIES.map((c) => [c, { sources: 0, highlights: 0 }]),
-      ) as CategoryCounts;
-      let path: string | null = "/books/?page_size=1000";
+    async countBooks() {
+      const counts: BookCounts = { sources: 0, highlights: 0 };
+      let path: string | null = "/books/?page_size=1000&category=books";
       while (path) {
         const page: z.infer<typeof booksPageSchema> = await json(
           path,
           booksPageSchema,
         );
         for (const source of page.results) {
-          const category = source.category as ReadwiseCategory;
-          if (!(category in counts)) continue;
-          counts[category].sources += 1;
-          counts[category].highlights += source.num_highlights;
+          if (source.category !== READWISE_BOOKS_CATEGORY) continue;
+          counts.sources += 1;
+          counts.highlights += source.num_highlights;
         }
         path = page.next ? page.next.replace(API, "") : null;
       }
@@ -244,7 +221,6 @@ export type MappedHighlight = {
 export type MappedSource = {
   /** Readwise's `user_book_id`, as a string; the per-user key for non-book sources. */
   externalId: string;
-  category: ReadwiseCategory;
   kind: BookKind;
   title: string;
   author: string | null;
@@ -261,23 +237,42 @@ function clean(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+export type SourceFilter = {
+  /** A Readwise book id, or part of a title (case, spacing and punctuation ignored). */
+  book?: string;
+  /** Only these Readwise highlight ids (the sync's most-recent selection). */
+  highlightIds?: ReadonlySet<string>;
+};
+
+const squash = (value: string | null | undefined) =>
+  (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+function sourceMatchesBook(source: ExportSource, book: string): boolean {
+  const query = book.trim();
+  if (/^\d+$/.test(query) && String(source.user_book_id) === query) return true;
+  const wanted = squash(query);
+  return wanted !== "" && squash(source.title).includes(wanted);
+}
+
 /**
- * Maps one export source. Deleted sources and highlights are dropped, as are
- * highlights with no text. Returns null when nothing is left to import or the
- * source's category isn't one we know or the user didn't select.
+ * Maps one export source. Only books are imported: other categories, deleted
+ * sources and highlights, and highlights with no text are dropped, as are
+ * sources the filter excludes. Returns null when nothing is left to import.
  */
 export function mapExportSource(
   source: ExportSource,
-  selected: readonly string[],
+  filter: SourceFilter = {},
 ): MappedSource | null {
   if (source.is_deleted) return null;
-  const category = source.category as ReadwiseCategory;
-  if (!READWISE_CATEGORIES.includes(category)) return null;
-  if (!selected.includes(category)) return null;
+  if (source.category !== READWISE_BOOKS_CATEGORY) return null;
+  if (filter.book && !sourceMatchesBook(source, filter.book)) return null;
 
   const highlights = (source.highlights ?? []).flatMap((highlight) => {
     const text = clean(highlight.text);
     if (highlight.is_deleted || !text) return [];
+    if (filter.highlightIds && !filter.highlightIds.has(String(highlight.id))) {
+      return [];
+    }
     const annotatedAt = highlight.highlighted_at
       ? new Date(highlight.highlighted_at)
       : null;
@@ -298,27 +293,39 @@ export function mapExportSource(
   const title = clean(source.title);
   return {
     externalId: String(source.user_book_id),
-    category,
-    kind: CATEGORY_KIND[category],
+    kind: "book",
     title: title ?? UNSORTED_TITLE,
     author: clean(source.author),
-    asin: category === "books" ? clean(source.asin) : null,
+    asin: clean(source.asin),
     coverImageUrl: clean(source.cover_image_url),
     unsorted: title === null,
     highlights,
   };
 }
 
-/** The wizard's total across the selected categories. */
-export function totalsForKinds(
-  counts: CategoryCounts,
-  kinds: readonly string[],
-): { sources: number; highlights: number } {
-  return READWISE_CATEGORIES.filter((c) => kinds.includes(c)).reduce(
-    (sum, c) => ({
-      sources: sum.sources + counts[c].sources,
-      highlights: sum.highlights + counts[c].highlights,
-    }),
-    { sources: 0, highlights: 0 },
-  );
+/** A highlight seen while scanning: its Readwise id and when it was highlighted. */
+export type RecentCandidate = { id: string; at: string | null };
+
+/**
+ * The `limit` most recent of `current` plus `incoming`, newest first. A
+ * highlight with no date counts as oldest; ties go to the higher Readwise id
+ * (newer). Deduplicates by id, so a retried scan page changes nothing.
+ */
+export function selectMostRecent(
+  current: readonly RecentCandidate[],
+  incoming: readonly RecentCandidate[],
+  limit: number,
+): RecentCandidate[] {
+  const byId = new Map<string, RecentCandidate>();
+  for (const candidate of [...current, ...incoming]) {
+    byId.set(candidate.id, candidate);
+  }
+  const time = (c: RecentCandidate) => (c.at ? Date.parse(c.at) : -Infinity);
+  return [...byId.values()]
+    .sort((a, b) => {
+      const byTime = time(b) - time(a);
+      if (byTime !== 0 && !Number.isNaN(byTime)) return byTime;
+      return Number(b.id) - Number(a.id);
+    })
+    .slice(0, Math.max(0, limit));
 }

@@ -2,10 +2,9 @@
 
 import { Switch } from "@heroui/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import {
-  getReadwiseCountsAction,
   replaceReadwiseTokenAction,
   updateReadwiseSettingsAction,
 } from "@/app/(app)/sync/readwise-actions";
@@ -14,57 +13,33 @@ import {
   primaryButton,
   secondaryButton,
 } from "@/components/sync/button-styles";
+import { READWISE_SYNC_LIMIT } from "@/lib/ingestion/readwise";
 import { ReadwiseDialog } from "@/components/sync/ReadwiseDialog";
-import { ReadwiseKindList } from "@/components/sync/ReadwiseKindList";
-import {
-  READWISE_CATEGORIES,
-  type CategoryCounts,
-  type ReadwiseCategory,
-} from "@/lib/ingestion/readwise";
 
 type ReadwiseSettingsDialogProps = {
   open: boolean;
   onClose: () => void;
-  kinds: string[];
   dailySync: boolean;
   /** Why the connection needs reconnecting, when it does. */
   reconnectReason?: string | null;
 };
 
-function asCategories(kinds: string[]): ReadwiseCategory[] {
-  return READWISE_CATEGORIES.filter((kind) => kinds.includes(kind));
-}
-
 /**
- * Change kinds, toggle daily sync, or replace the token (also the Reconnect
+ * Toggle daily sync, or replace the token (also the Reconnect
  * flow). Mount it only while open so its fields start from the saved settings.
  */
 export function ReadwiseSettingsDialog({
   open,
   onClose,
-  kinds: savedKinds,
   dailySync: savedDailySync,
   reconnectReason = null,
 }: ReadwiseSettingsDialogProps) {
   const router = useRouter();
-  const [counts, setCounts] = useState<CategoryCounts | null>(null);
-  const [kinds, setKinds] = useState(() => asCategories(savedKinds));
   const [dailySync, setDailySync] = useState(savedDailySync);
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    void getReadwiseCountsAction().then((result) => {
-      if (!cancelled && result.ok) setCounts(result.counts);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
 
   function close() {
     setToken("");
@@ -75,7 +50,7 @@ export function ReadwiseSettingsDialog({
     setError(null);
     setNotice(null);
     startTransition(async () => {
-      const result = await updateReadwiseSettingsAction({ kinds, dailySync });
+      const result = await updateReadwiseSettingsAction({ dailySync });
       if (result.ok) {
         router.refresh();
         close();
@@ -117,7 +92,7 @@ export function ReadwiseSettingsDialog({
           </button>
           <button
             type="button"
-            disabled={pending || kinds.length === 0}
+            disabled={pending}
             onClick={save}
             className={primaryButton}
           >
@@ -132,12 +107,10 @@ export function ReadwiseSettingsDialog({
         </p>
       ) : null}
       <h3 className="mb-1 text-sm font-bold">Import</h3>
-      <ReadwiseKindList counts={counts} selected={kinds} onChange={setKinds} />
-      {kinds.length === 0 ? (
-        <p role="alert" className="text-type-event mt-2 text-sm">
-          Select at least one kind.
-        </p>
-      ) : null}
+      <p className="text-ink-secondary mb-3 text-sm">
+        Books only: each sync takes your {READWISE_SYNC_LIMIT} most recent
+        Readwise highlights and skips any already in your library.
+      </p>
       <Switch isSelected={dailySync} onChange={setDailySync} className="mt-4">
         <Switch.Control>
           <Switch.Thumb />

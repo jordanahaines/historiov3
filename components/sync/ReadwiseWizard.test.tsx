@@ -17,13 +17,7 @@ vi.mock("@/app/(app)/sync/readwise-actions", () => ({
 
 const { ReadwiseWizard } = await import("@/components/sync/ReadwiseWizard");
 
-const counts = {
-  books: { sources: 97, highlights: 1500 },
-  articles: { sources: 25, highlights: 300 },
-  tweets: { sources: 1, highlights: 1 },
-  podcasts: { sources: 0, highlights: 0 },
-  supplementals: { sources: 6, highlights: 155 },
-};
+const counts = { sources: 97, highlights: 1500 };
 
 function setup() {
   const onClose = vi.fn();
@@ -43,7 +37,7 @@ async function toStep2() {
   }) as HTMLButtonElement;
   await waitFor(() => expect(check.disabled).toBe(false));
   fireEvent.click(check);
-  await screen.findByText("What should we import?");
+  await screen.findByText("Ready to import");
 }
 
 /** Back is disabled while the check-token transition is still settling; wait for it. */
@@ -93,7 +87,7 @@ describe("ReadwiseWizard", () => {
       /didn't accept that token/,
     );
     expect(screen.getByText("Connect Readwise")).toBeTruthy();
-    expect(screen.queryByText("What should we import?")).toBeNull();
+    expect(screen.queryByText("Ready to import")).toBeNull();
   });
 
   it("shows a Readwise outage error on step 1 too", async () => {
@@ -112,52 +106,26 @@ describe("ReadwiseWizard", () => {
     expect(screen.getByText("Connect Readwise")).toBeTruthy();
   });
 
-  it("step 2 lists every kind ticked with its counts", async () => {
+  it("step 2 shows the book counts and says only the most recent book highlights are imported", async () => {
     setup();
     await toStep2();
     expect(checkReadwiseTokenAction).toHaveBeenCalledWith("my-readwise-token");
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes).toHaveLength(5);
-    expect(boxes.every((box) => box.checked)).toBe(true);
-    expect(screen.getByText("97 sources · 1,500 highlights")).toBeTruthy();
-    expect(screen.getByText("Notes and other highlights")).toBeTruthy();
-  });
-
-  it("requires at least one kind to continue", async () => {
-    setup();
-    await toStep2();
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
-    expect(screen.getByRole("alert").textContent).toMatch(/at least one/);
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     expect(
-      (screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    fireEvent.click(screen.getAllByRole("checkbox")[0]);
-    expect(
-      (screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-  });
-
-  it("step 3 shows totals for the chosen kinds and imports with the chosen settings", async () => {
-    const { onImportStarted, onClose } = setup();
-    await toStep2();
-    // Untick articles, podcasts and tweets: books + notes remain.
-    const byName = (name: RegExp) =>
-      screen.getByRole("checkbox", { name }) as HTMLInputElement;
-    fireEvent.click(byName(/Articles/));
-    fireEvent.click(byName(/Tweets/));
-    fireEvent.click(byName(/Podcasts/));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-
-    await screen.findByText("Ready to import");
-    expect(
-      screen.getByText("1,655 highlights from 103 sources will be considered."),
+      screen.getByText("1,500 highlights in 97 books on Readwise."),
     ).toBeTruthy();
+    expect(screen.getByText(/100 most recent highlights/)).toBeTruthy();
+    expect(screen.getByText(/Articles, tweets and podcasts/)).toBeTruthy();
     expect(screen.getByText(/use credits/)).toBeTruthy();
     expect(
       screen.getByText(/already in your library are skipped/),
     ).toBeTruthy();
+    expect(screen.getByText("Step 2 of 2")).toBeTruthy();
+  });
+
+  it("imports with the token and daily sync on by default", async () => {
+    const { onImportStarted, onClose } = setup();
+    await toStep2();
     const daily = screen.getByRole("switch", { name: "Keep in sync daily" });
     expect((daily as HTMLInputElement).checked).toBe(true);
 
@@ -165,7 +133,6 @@ describe("ReadwiseWizard", () => {
     await waitFor(() => expect(onImportStarted).toHaveBeenCalledWith("ev-1"));
     expect(connectReadwiseAction).toHaveBeenCalledWith({
       token: "my-readwise-token",
-      kinds: ["books", "supplementals"],
       dailySync: true,
     });
     expect(onClose).toHaveBeenCalled();
@@ -174,23 +141,19 @@ describe("ReadwiseWizard", () => {
   it("can turn off daily sync before importing", async () => {
     setup();
     await toStep2();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Ready to import");
     fireEvent.click(screen.getByRole("switch", { name: "Keep in sync daily" }));
     fireEvent.click(screen.getByRole("button", { name: "Import highlights" }));
     await waitFor(() => expect(connectReadwiseAction).toHaveBeenCalled());
     expect(connectReadwiseAction.mock.calls[0][0].dailySync).toBe(false);
   });
 
-  it("shows an import error on step 3 and does not report success", async () => {
+  it("shows an import error on step 2 and does not report success", async () => {
     connectReadwiseAction.mockResolvedValue({
       ok: false,
       error: "Couldn't start the import.",
     });
     const { onImportStarted } = setup();
     await toStep2();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Ready to import");
     fireEvent.click(screen.getByRole("button", { name: "Import highlights" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /Couldn't start/,

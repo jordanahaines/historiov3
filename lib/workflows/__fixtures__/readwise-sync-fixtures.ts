@@ -25,6 +25,26 @@ async function fail(): Promise<void> {
   "use step";
 }
 
+// The scan finds two recent highlights over two pages (cursor chain 1 -> end).
+async function scanTwoPages(input: {
+  cursor: string | null;
+  recent: Array<{ id: string; at: string | null }>;
+}) {
+  "use step";
+  return input.cursor === null
+    ? { nextCursor: "1", recent: [{ id: "1", at: "2026-01-02T00:00:00Z" }] }
+    : {
+        nextCursor: null,
+        recent: [...input.recent, { id: "2", at: "2026-01-01T00:00:00Z" }],
+      };
+}
+
+// Nothing to import: no highlights in the export.
+async function scanNothing() {
+  "use step";
+  return { nextCursor: null, recent: [] };
+}
+
 // Three pages of 2 highlights each; the cursor chain is 1 -> 2 -> end.
 async function importThreePages(input: {
   cursor: string | null;
@@ -63,6 +83,7 @@ async function importRevoked(): Promise<{
 
 const base: Omit<ReadwiseSyncSteps, "importPage"> = {
   begin,
+  scanPage: scanTwoPages,
   startHighlightWorkflows,
   complete,
   fail,
@@ -90,5 +111,14 @@ export async function revokedTokenSyncWorkflow(id: string) {
   return orchestrateReadwiseSync(input(id), {
     ...base,
     importPage: importRevoked,
+  });
+}
+
+export async function emptyExportSyncWorkflow(id: string) {
+  "use workflow";
+  return orchestrateReadwiseSync(input(id), {
+    ...base,
+    scanPage: scanNothing,
+    importPage: importThreePages,
   });
 }

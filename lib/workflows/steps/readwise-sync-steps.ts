@@ -13,6 +13,9 @@ import {
   mapExportSource,
   ReadwiseAuthError,
   ReadwiseRateLimitError,
+  selectMostRecent,
+  type ExportPage,
+  type RecentCandidate,
 } from "@/lib/ingestion/readwise";
 
 export type BeginSyncResult = {
@@ -32,6 +35,8 @@ export type ExportPageResult = {
 export async function beginReadwiseSync(input: {
   ingestionEventId: string;
   userId: string;
+  /** Fetch everything, not just what changed since the last sync (manual runs). */
+  ignoreCursor?: boolean;
 }): Promise<BeginSyncResult> {
   "use step";
 
@@ -41,33 +46,28 @@ export async function beginReadwiseSync(input: {
   }
   await updateIngestionEvent(input.ingestionEventId, { status: "processing" });
   return {
-    updatedAfter: connection.lastSyncedAt?.toISOString() ?? null,
+    updatedAfter: input.ignoreCursor
+      ? null
+      : (connection.lastSyncedAt?.toISOString() ?? null),
     startedAt: new Date().toISOString(),
   };
 }
 
 /**
- * Fetches one export page and writes its books, refs and new highlights.
- * Returns only a cursor and counts, never highlight text (step results are
- * persisted). A rate limit retries after the delay Readwise states; a rejected
- * token pauses the connection and ends the sync.
+ * One export page from Readwise. A rate limit retries after the delay Readwise
+ * states; a rejected token pauses the connection and ends the sync.
  */
-export async function importReadwiseExportPage(input: {
-  ingestionEventId: string;
+async function fetchPage(input: {
   userId: string;
   cursor: string | null;
   updatedAfter: string | null;
-  foundSoFar: number;
-}): Promise<ExportPageResult> {
-  "use step";
-
+}): Promise<ExportPage> {
   const connection = await getReadwiseConnectionForSync(input.userId);
   if (!connection) throw new FatalError("Readwise isn't connected");
 
   const client = createReadwiseClient(connection.token);
-  let page;
   try {
-    page = await client.fetchExportPage({
+    return await client.fetchExportPage({
       updatedAfter: input.updatedAfter ? new Date(input.updatedAfter) : null,
       cursor: input.cursor,
     });
@@ -86,10 +86,67 @@ export async function importReadwiseExportPage(input: {
     }
     throw error;
   }
+}
+
+export type ScanPageResult = {
+  nextCursor: string | null;
+  /** The most recent highlights seen so far (at most `limit`): ids and dates only. */
+  recent: RecentCandidate[];
+};
+
+/**
+ * Pass 1: reads one export page and folds its highlights into the running
+ * list of the `limit` most recent. Writes nothing and returns only ids and
+ * dates, so a long history costs API reads, not database writes or model calls.
+ */
+export async function scanReadwiseExportPage(input: {
+  userId: string;
+  cursor: string | null;
+  updatedAfter: string | null;
+  book?: string;
+  limit: number;
+  recent: RecentCandidate[];
+}): Promise<ScanPageResult> {
+  "use step";
+
+  const page = await fetchPage(input);
+  const seen = page.sources.flatMap((source) => {
+    const mapped = mapExportSource(source, { book: input.book });
+    return (mapped?.highlights ?? []).map((h) => ({
+      id: h.externalId,
+      at: h.annotatedAt?.toISOString() ?? null,
+    }));
+  });
+  return {
+    nextCursor: page.nextCursor,
+    recent: selectMostRecent(input.recent, seen, input.limit),
+  };
+}
+scanReadwiseExportPage.maxRetries = 30;
+
+/**
+ * Pass 2: reads one export page and writes the books, refs and new highlights
+ * for the selected ids only (the most recent, from the scan). Returns only a
+ * cursor and counts, never highlight text (step results are persisted).
+ * Highlights already in the library are skipped, never reprocessed.
+ */
+export async function importReadwiseExportPage(input: {
+  ingestionEventId: string;
+  userId: string;
+  cursor: string | null;
+  updatedAfter: string | null;
+  foundSoFar: number;
+  book?: string;
+  highlightIds: string[];
+}): Promise<ExportPageResult> {
+  "use step";
+
+  const page = await fetchPage(input);
+  const highlightIds = new Set(input.highlightIds);
 
   let found = input.foundSoFar;
   for (const source of page.sources) {
-    const mapped = mapExportSource(source, connection.kinds);
+    const mapped = mapExportSource(source, { book: input.book, highlightIds });
     if (!mapped) continue;
     const summary = await importReadwiseSource(
       input.userId,
@@ -114,6 +171,8 @@ export async function completeReadwiseSync(input: {
   userId: string;
   startedAt: string;
   found: number;
+  /** False for manual runs: they must not move the scheduled sync's cursor. */
+  advanceCursor?: boolean;
 }): Promise<void> {
   "use step";
 
@@ -124,7 +183,9 @@ export async function completeReadwiseSync(input: {
     highlightsNew: await countHighlightsForEvent(input.ingestionEventId),
     completedAt: new Date(),
   });
-  await markReadwiseSynced(input.userId, new Date(input.startedAt));
+  if (input.advanceCursor !== false) {
+    await markReadwiseSynced(input.userId, new Date(input.startedAt));
+  }
 }
 
 export async function failReadwiseSync(input: {

@@ -17,9 +17,8 @@ import {
 import { getViewer } from "@/lib/authz/viewer";
 import {
   createReadwiseClient,
-  READWISE_CATEGORIES,
   ReadwiseUnavailableError,
-  type CategoryCounts,
+  type BookCounts,
 } from "@/lib/ingestion/readwise";
 import { startReadwiseSync } from "@/lib/sync/start-readwise-sync";
 
@@ -33,13 +32,7 @@ type Failure = { ok: false; error: string };
 
 const NOT_SIGNED_IN: Failure = { ok: false, error: "You're not signed in." };
 const tokenSchema = z.string().trim().min(8).max(200);
-const kindsSchema = z
-  .array(z.enum(READWISE_CATEGORIES))
-  .min(1, "Pick at least one kind to import.");
-const settingsSchema = z.object({
-  kinds: kindsSchema,
-  dailySync: z.boolean(),
-});
+const settingsSchema = z.object({ dailySync: z.boolean() });
 
 const OUTAGE: Failure = {
   ok: false,
@@ -50,10 +43,10 @@ const BAD_TOKEN: Failure = {
   error: "Readwise didn't accept that token. Check it and try again.",
 };
 
-/** Validates a token with Readwise and returns the viewer's per-kind counts. Saves nothing. */
+/** Validates a token with Readwise and returns the viewer's book counts. Saves nothing. */
 export async function checkReadwiseTokenAction(
   token: string,
-): Promise<{ ok: true; counts: CategoryCounts } | Failure> {
+): Promise<{ ok: true; counts: BookCounts } | Failure> {
   const viewer = await getViewer();
   if (!viewer) return NOT_SIGNED_IN;
   const parsed = tokenSchema.safeParse(token);
@@ -62,16 +55,16 @@ export async function checkReadwiseTokenAction(
   const client = createReadwiseClient(parsed.data);
   try {
     if (!(await client.validateToken())) return BAD_TOKEN;
-    return { ok: true, counts: await client.countByCategory() };
+    return { ok: true, counts: await client.countBooks() };
   } catch (error) {
     if (error instanceof ReadwiseUnavailableError) return OUTAGE;
     return OUTAGE;
   }
 }
 
-/** Per-kind counts using the stored token, for the Settings dialog. */
+/** Book counts using the stored token. */
 export async function getReadwiseCountsAction(): Promise<
-  { ok: true; counts: CategoryCounts } | Failure
+  { ok: true; counts: BookCounts } | Failure
 > {
   const viewer = await getViewer();
   if (!viewer) return NOT_SIGNED_IN;
@@ -80,7 +73,7 @@ export async function getReadwiseCountsAction(): Promise<
   try {
     return {
       ok: true,
-      counts: await createReadwiseClient(connection.token).countByCategory(),
+      counts: await createReadwiseClient(connection.token).countBooks(),
     };
   } catch {
     return OUTAGE;
@@ -90,7 +83,6 @@ export async function getReadwiseCountsAction(): Promise<
 /** Saves the connection (re-validating the token) and starts the first import. */
 export async function connectReadwiseAction(input: {
   token: string;
-  kinds: string[];
   dailySync: boolean;
 }): Promise<{ ok: true; ingestionEventId: string } | Failure> {
   const viewer = await getViewer();
@@ -157,7 +149,6 @@ export async function getSyncProgressAction(
 }
 
 export async function updateReadwiseSettingsAction(input: {
-  kinds: string[];
   dailySync: boolean;
 }): Promise<{ ok: true } | Failure> {
   const viewer = await getViewer();

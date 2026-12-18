@@ -6,12 +6,10 @@ import {
   ReadwiseAuthError,
   ReadwiseRateLimitError,
   ReadwiseUnavailableError,
-  totalsForKinds,
+  selectMostRecent,
   UNSORTED_TITLE,
   type ExportSource,
 } from "@/lib/ingestion/readwise";
-
-const ALL = ["books", "articles", "tweets", "podcasts", "supplementals"];
 
 function source(over: Partial<ExportSource> = {}): ExportSource {
   return {
@@ -37,7 +35,7 @@ function source(over: Partial<ExportSource> = {}): ExportSource {
 
 describe("mapExportSource", () => {
   it("maps a Kindle book with its ASIN, trimmed text and note", () => {
-    const mapped = mapExportSource(source(), ALL)!;
+    const mapped = mapExportSource(source())!;
     expect(mapped).toMatchObject({
       externalId: "7",
       kind: "book",
@@ -56,22 +54,15 @@ describe("mapExportSource", () => {
     ]);
   });
 
-  it.each([
-    ["articles", "article"],
-    ["tweets", "tweet"],
-    ["podcasts", "podcast"],
-    ["supplementals", "other"],
-  ])(
-    "maps the %s category to kind %s and ignores any ASIN",
-    (category, kind) => {
-      const mapped = mapExportSource(source({ category }), ALL)!;
-      expect(mapped.kind).toBe(kind);
-      expect(mapped.asin).toBeNull();
+  it.each(["articles", "tweets", "podcasts", "supplementals", "weird"])(
+    "imports only books: drops the %s category",
+    (category) => {
+      expect(mapExportSource(source({ category }))).toBeNull();
     },
   );
 
   it("drops deleted sources, deleted highlights and highlights with no text", () => {
-    expect(mapExportSource(source({ is_deleted: true }), ALL)).toBeNull();
+    expect(mapExportSource(source({ is_deleted: true }))).toBeNull();
     const mapped = mapExportSource(
       source({
         highlights: [
@@ -80,27 +71,45 @@ describe("mapExportSource", () => {
           { id: 3, is_deleted: false, text: "kept", note: null },
         ],
       }),
-      ALL,
     )!;
     expect(mapped.highlights.map((h) => h.externalId)).toEqual(["3"]);
     expect(
       mapExportSource(
         source({ highlights: [{ id: 1, is_deleted: true, text: "x" }] }),
-        ALL,
       ),
     ).toBeNull();
   });
 
-  it("filters by the selected kinds and ignores unknown categories", () => {
-    expect(mapExportSource(source(), ["articles"])).toBeNull();
-    expect(mapExportSource(source({ category: "weird" }), ALL)).toBeNull();
+  it("keeps only the selected highlight ids", () => {
+    const two = source({
+      highlights: [
+        { id: 1, text: "one" },
+        { id: 2, text: "two" },
+      ],
+    });
+    const mapped = mapExportSource(two, { highlightIds: new Set(["2"]) })!;
+    expect(mapped.highlights.map((h) => h.externalId)).toEqual(["2"]);
+    expect(mapExportSource(two, { highlightIds: new Set(["9"]) })).toBeNull();
+  });
+
+  it("filters to one book by Readwise id or by part of its title", () => {
+    expect(mapExportSource(source(), { book: "7" })).not.toBeNull();
+    expect(mapExportSource(source(), { book: "8" })).toBeNull();
+    expect(mapExportSource(source(), { book: "silk roads" })).not.toBeNull();
+    expect(
+      mapExportSource(source(), { book: " THE silk-roads " }),
+    ).not.toBeNull();
+    expect(mapExportSource(source(), { book: "Sapiens" })).toBeNull();
+    // A numeric query is an id, not a title fragment.
+    expect(
+      mapExportSource(source({ title: "1984" }), { book: "1984" }),
+    ).not.toBeNull();
+    // A blank filter never means "everything" (every import costs model calls).
+    expect(mapExportSource(source(), { book: "  " })).toBeNull();
   });
 
   it("sends a source with no title to the unsorted entry", () => {
-    const mapped = mapExportSource(
-      source({ category: "supplementals", title: " ", asin: null }),
-      ALL,
-    )!;
+    const mapped = mapExportSource(source({ title: " ", asin: null }))!;
     expect(mapped).toMatchObject({ unsorted: true, title: UNSORTED_TITLE });
   });
 
@@ -109,25 +118,44 @@ describe("mapExportSource", () => {
       source({
         highlights: [{ id: 1, text: "x", highlighted_at: "not a date" }],
       }),
-      ALL,
     )!;
     expect(mapped.highlights[0].annotatedAt).toBeNull();
   });
 });
 
-describe("totalsForKinds", () => {
-  it("sums only the selected kinds", () => {
-    const counts = {
-      books: { sources: 2, highlights: 20 },
-      articles: { sources: 3, highlights: 5 },
-      tweets: { sources: 1, highlights: 1 },
-      podcasts: { sources: 0, highlights: 0 },
-      supplementals: { sources: 1, highlights: 6 },
-    };
-    expect(totalsForKinds(counts, ["books", "tweets"])).toEqual({
-      sources: 3,
-      highlights: 21,
-    });
+describe("selectMostRecent", () => {
+  const at = (id: string, day: number | null) => ({
+    id,
+    at:
+      day === null ? null : `2026-01-${String(day).padStart(2, "0")}T00:00:00Z`,
+  });
+
+  it("keeps the newest `limit`, newest first", () => {
+    const result = selectMostRecent(
+      [at("1", 5), at("2", 9)],
+      [at("3", 7), at("4", 1)],
+      3,
+    );
+    expect(result.map((c) => c.id)).toEqual(["2", "3", "1"]);
+  });
+
+  it("puts undated highlights last and breaks ties by the higher id", () => {
+    const result = selectMostRecent(
+      [],
+      [at("5", null), at("10", 3), at("9", 3), at("20", null)],
+      4,
+    );
+    expect(result.map((c) => c.id)).toEqual(["10", "9", "20", "5"]);
+  });
+
+  it("is unchanged by seeing the same page twice", () => {
+    const page = [at("1", 5), at("2", 6)];
+    const once = selectMostRecent([], page, 5);
+    expect(selectMostRecent(once, page, 5)).toEqual(once);
+  });
+
+  it("returns nothing for a limit of zero", () => {
+    expect(selectMostRecent([], [at("1", 1)], 0)).toEqual([]);
   });
 });
 
@@ -264,9 +292,7 @@ describe("createReadwiseClient", () => {
       }),
     ];
     const client = createReadwiseClient("t", async () => pages.shift()!);
-    const counts = await client.countByCategory();
-    expect(counts.books).toEqual({ sources: 2, highlights: 15 });
-    expect(counts.articles).toEqual({ sources: 1, highlights: 3 });
-    expect(counts.podcasts).toEqual({ sources: 0, highlights: 0 });
+    const counts = await client.countBooks();
+    expect(counts).toEqual({ sources: 2, highlights: 15 });
   });
 });

@@ -402,7 +402,7 @@ export const importConnections = v3
         .references(() => profiles.id, { onDelete: "cascade" }),
       source: importSourceEnum("source").notNull(),
       encryptedToken: text("encrypted_token").notNull(),
-      // Readwise categories to import ("books", "articles", ...).
+      // Unused: only Readwise books are imported. Kept to avoid a migration.
       kinds: text("kinds")
         .array()
         .notNull()

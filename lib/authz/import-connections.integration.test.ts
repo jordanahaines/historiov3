@@ -36,7 +36,6 @@ describe("Readwise connection storage", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "plain-token-123",
-      kinds: ["books"],
       dailySync: true,
     });
 
@@ -50,7 +49,6 @@ describe("Readwise connection storage", () => {
     expect(JSON.stringify(summary)).not.toContain("plain-token-123");
     expect(summary).toMatchObject({
       status: "active",
-      kinds: ["books"],
       dailySync: true,
       lastSyncedAt: null,
     });
@@ -68,7 +66,6 @@ describe("Readwise connection storage", () => {
     const b = await newUser();
     await saveReadwiseConnection(a, {
       token: "a-token",
-      kinds: ["books"],
       dailySync: true,
     });
     expect(await getReadwiseConnectionForViewer(b)).toBeNull();
@@ -79,7 +76,6 @@ describe("Readwise connection storage", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t1",
-      kinds: ["books"],
       dailySync: true,
     });
     expect(await listDailyReadwiseUserIds()).toContain(user);
@@ -98,10 +94,7 @@ describe("Readwise connection storage", () => {
     });
     expect((await getReadwiseConnectionForSync(user))?.token).toBe("t2");
 
-    await updateReadwiseSettings(user, {
-      kinds: ["articles"],
-      dailySync: false,
-    });
+    await updateReadwiseSettings(user, { dailySync: false });
     expect(await listDailyReadwiseUserIds()).not.toContain(user);
 
     await deleteReadwiseConnection(user);
@@ -123,7 +116,6 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
     });
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     await markReadwiseNeedsReconnect(user, "revoked");
@@ -137,7 +129,6 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     const results = await Promise.all(
@@ -153,7 +144,6 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     const first = await claimReadwiseSyncSlot(user);
@@ -191,7 +181,6 @@ describe("claimReadwiseSyncSlot (one sync per user at a time)", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     const slot = await claimReadwiseSyncSlot(user);
@@ -210,30 +199,20 @@ describe("the sync cursor", () => {
     return (await getReadwiseConnectionForViewer(user))?.lastSyncedAt ?? null;
   }
 
-  it("restarts from the beginning when a kind is added, but not when one is removed or daily sync changes", async () => {
+  it("keeps the cursor when only the daily-sync setting changes", async () => {
     const user = await newUser();
-    await saveReadwiseConnection(user, {
-      token: "t",
-      kinds: ["books", "articles"],
-      dailySync: true,
-    });
+    await saveReadwiseConnection(user, { token: "t", dailySync: true });
     await markReadwiseSynced(user, cursor);
 
-    await updateReadwiseSettings(user, { kinds: ["books"], dailySync: false });
+    await updateReadwiseSettings(user, { dailySync: false });
     expect(await lastSynced(user)).toEqual(cursor);
-
-    await updateReadwiseSettings(user, {
-      kinds: ["books", "tweets"],
-      dailySync: false,
-    });
-    expect(await lastSynced(user)).toBeNull();
+    expect(await listDailyReadwiseUserIds()).not.toContain(user);
   });
 
   it("restarts from the beginning when the token is replaced or the wizard connects again", async () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t1",
-      kinds: ["books"],
       dailySync: true,
     });
     await markReadwiseSynced(user, cursor);
@@ -243,7 +222,6 @@ describe("the sync cursor", () => {
     await markReadwiseSynced(user, cursor);
     await saveReadwiseConnection(user, {
       token: "t3",
-      kinds: ["books"],
       dailySync: true,
     });
     expect(await lastSynced(user)).toBeNull();
@@ -255,7 +233,6 @@ describe("a long-running sync and the latest sync", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     const slot = await claimReadwiseSyncSlot(user);
@@ -276,7 +253,6 @@ describe("a long-running sync and the latest sync", () => {
     const user = await newUser();
     await saveReadwiseConnection(user, {
       token: "t",
-      kinds: ["books"],
       dailySync: true,
     });
     const slot = await claimReadwiseSyncSlot(user);

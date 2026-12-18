@@ -207,7 +207,6 @@ export function ReadwiseSource({ connection, lastSync }: ReadwiseSourceProps) {
         <ReadwiseSettingsDialog
           open
           onClose={() => setSettingsOpen(false)}
-          kinds={connection.kinds}
           dailySync={connection.dailySync}
           reconnectReason={
             needsReconnect

@@ -51,7 +51,6 @@ const long =
 function source(over: Partial<MappedSource> = {}): MappedSource {
   return {
     externalId: String(Math.floor(Math.random() * 1e9)),
-    category: "books",
     kind: "book",
     title: `${TAG} ${randomUUID().slice(0, 6)}`,
     author: "An Author",
@@ -206,7 +205,6 @@ describe("importReadwiseSource", () => {
     const u1 = await newUser();
     const u2 = await newUser();
     const article = source({
-      category: "articles",
       kind: "article",
       externalId: "555",
     });
@@ -232,7 +230,6 @@ describe("importReadwiseSource", () => {
     const u2 = await newUser();
     const orphan = (id: string, text: string) =>
       source({
-        category: "supplementals",
         kind: "other",
         title: "Unsorted Readwise notes",
         unsorted: true,
