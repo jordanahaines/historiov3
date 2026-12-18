@@ -17,7 +17,7 @@ import {
 } from "@/lib/authz/highlights";
 import { setInsightStatusForViewer } from "@/lib/authz/insights";
 import { getLibrary } from "@/lib/authz/library";
-import { getViewer } from "@/lib/authz/viewer";
+import { getViewer, getWritableViewer } from "@/lib/authz/viewer";
 import { createNoteScanSignedUrl } from "@/lib/storage/buckets";
 import { processHighlightWorkflow } from "@/lib/workflows/process-highlight";
 
@@ -29,7 +29,7 @@ async function changeStatus(
   insightId: string,
   status: "published" | "hidden",
 ): Promise<ActionResult> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return { ok: false, error: NOT_SIGNED_IN };
   const id = idSchema.safeParse(insightId);
   if (!id.success) return { ok: false, error: "Insight not found." };
@@ -72,7 +72,7 @@ export async function getNoteImageUrlAction(
 export async function retryHighlightAction(
   highlightId: string,
 ): Promise<HighlightStatusResult> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return { ok: false, error: NOT_SIGNED_IN };
   const id = idSchema.safeParse(highlightId);
   if (!id.success) return { ok: false, error: HIGHLIGHT_NOT_FOUND };

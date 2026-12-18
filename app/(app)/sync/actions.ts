@@ -1,7 +1,7 @@
 "use server";
 
 import { replaceInboundTokenForViewer } from "@/lib/authz/profiles";
-import { getViewer } from "@/lib/authz/viewer";
+import { getWritableViewer } from "@/lib/authz/viewer";
 import {
   generateInboundToken,
   inboundAddress,
@@ -12,7 +12,7 @@ export type RegenerateResult =
 
 /** Issues the viewer a new inbound address; the old one stops working immediately. */
 export async function regenerateAddressAction(): Promise<RegenerateResult> {
-  const viewer = await getViewer();
+  const viewer = await getWritableViewer();
   if (!viewer) return { ok: false, error: "You're not signed in." };
   const domain = process.env.INBOUND_EMAIL_DOMAIN;
   if (!domain) return { ok: false, error: "The inbound domain isn't set up." };
