@@ -11,7 +11,8 @@ export function RecentSyncs({ syncs }: RecentSyncsProps) {
     return (
       <p className="text-ink-secondary">
         Nothing synced yet. Email a notebook from your Kindle Scribe to your
-        inbound address above and it will show up here.
+        inbound address above, or connect Readwise under Sources, and it will
+        show up here.
       </p>
     );
   }

@@ -172,6 +172,56 @@ export async function listInsightContributions(
   return rows.map((row) => row.contribution);
 }
 
+/**
+ * What the insight's contributions will be once this highlight's contribution
+ * is in: the highlight's existing one replaced in place (a reprocessed
+ * highlight), or this one appended (a first link). Oldest first.
+ */
+export async function listContributionsWith(
+  tx: DbExecutor,
+  insightId: string,
+  highlightId: string,
+  contribution: string,
+): Promise<string[]> {
+  const rows = await tx
+    .select({
+      highlightId: insightHighlights.highlightId,
+      contribution: insightHighlights.contribution,
+    })
+    .from(insightHighlights)
+    .where(eq(insightHighlights.insightId, insightId))
+    .orderBy(asc(insightHighlights.createdAt), asc(insightHighlights.id));
+  let replaced = false;
+  const result = rows.map((row) => {
+    if (row.highlightId !== highlightId) return row.contribution;
+    replaced = true;
+    return contribution;
+  });
+  return replaced ? result : [...result, contribution];
+}
+
+/**
+ * A reprocessed highlight that resolves to an insight it already feeds: store
+ * what it says now. Returns whether the contribution actually changed.
+ */
+export async function updateContributionIfChanged(
+  tx: Tx,
+  input: { insightId: string; highlightId: string; contribution: string },
+): Promise<boolean> {
+  const updated = await tx
+    .update(insightHighlights)
+    .set({ contribution: input.contribution })
+    .where(
+      and(
+        eq(insightHighlights.insightId, input.insightId),
+        eq(insightHighlights.highlightId, input.highlightId),
+        sql`${insightHighlights.contribution} is distinct from ${input.contribution}`,
+      ),
+    )
+    .returning({ id: insightHighlights.id });
+  return updated.length > 0;
+}
+
 export async function getInsightForEnrichment(
   tx: DbExecutor,
   insightId: string,

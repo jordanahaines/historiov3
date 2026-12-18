@@ -32,7 +32,9 @@ import {
   getInsightForEnrichment,
   linkHighlightToInsight,
   listInsightContributions,
+  listContributionsWith,
   markHighlightResearched,
+  updateContributionIfChanged,
   shortlistInsightCandidates,
   withUserInsightLock,
   type Insight,
@@ -92,7 +94,7 @@ export async function mergeCandidatesForHighlight(
   // lock would otherwise sit behind them and hit the statement timeout.
   const prepared: Prepared[] = [];
   for (const raw of candidates) {
-    prepared.push(await prepareCandidate(userId, raw, deps));
+    prepared.push(await prepareCandidate(userId, highlightId, raw, deps));
   }
 
   // Phase 2, under the lock: only fast DB work unless another highlight
@@ -111,6 +113,11 @@ export async function mergeCandidatesForHighlight(
       enriched: 0,
       alreadyLinked: 0,
     };
+
+    // Insights this run already linked the highlight to (a second candidate
+    // resolving to the first one's insight adds nothing). A link from an
+    // earlier run is a reprocessed highlight: its contribution is refreshed.
+    const linkedThisRun = new Set<string>();
 
     for (const prep of prepared) {
       const { candidate, contribution } = prep;
@@ -131,6 +138,7 @@ export async function mergeCandidatesForHighlight(
           highlightId,
           contribution,
         });
+        linkedThisRun.add(insightId);
         outcome.created += 1;
         continue;
       }
@@ -140,9 +148,21 @@ export async function mergeCandidatesForHighlight(
         highlightId,
         contribution,
       });
-      if (!linked) {
-        outcome.alreadyLinked += 1;
-        continue;
+      if (linked) {
+        linkedThisRun.add(matchedId);
+      } else {
+        const changed =
+          !linkedThisRun.has(matchedId) &&
+          (await updateContributionIfChanged(tx, {
+            insightId: matchedId,
+            highlightId,
+            contribution,
+          }));
+        if (!changed) {
+          outcome.alreadyLinked += 1;
+          continue;
+        }
+        linkedThisRun.add(matchedId);
       }
 
       const insight = await getInsightForEnrichment(tx, matchedId);
@@ -169,6 +189,7 @@ export async function mergeCandidatesForHighlight(
 /** Shortlists, judges and (on a match) synthesizes, all outside the lock and writing nothing. */
 async function prepareCandidate(
   userId: string,
+  highlightId: string,
   raw: TypedCandidate,
   deps: MergeDeps,
 ): Promise<Prepared> {
@@ -182,10 +203,12 @@ async function prepareCandidate(
 
   const insight = await getInsightForEnrichment(db, matchedId);
   if (!insight) throw new Error(`Insight ${matchedId} not found`);
-  const contributions = [
-    ...(await listInsightContributions(db, matchedId)),
+  const contributions = await listContributionsWith(
+    db,
+    matchedId,
+    highlightId,
     contribution,
-  ];
+  );
   const description = await describe(insight, contributions, deps);
   return {
     candidate,

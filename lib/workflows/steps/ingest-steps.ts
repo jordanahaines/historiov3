@@ -117,6 +117,8 @@ export async function importNotebook(input: {
   return { bookId: summary.bookId, highlightsFound: summary.highlightsFound };
 }
 
+const START_CHUNK_SIZE = 25;
+
 /**
  * Starts one processHighlightWorkflow per highlight from this import that is
  * still `pending`. Reading pending rows (rather than trusting the import
@@ -128,8 +130,14 @@ export async function startHighlightWorkflows(
   "use step";
 
   const ids = await listPendingHighlightIdsForEvent(ingestionEventId);
-  for (const id of ids) {
-    await start(processHighlightWorkflow, [id]);
+  // In chunks, not one at a time: a first Readwise import is thousands of
+  // highlights and this is a single step with a time limit.
+  for (let i = 0; i < ids.length; i += START_CHUNK_SIZE) {
+    await Promise.all(
+      ids
+        .slice(i, i + START_CHUNK_SIZE)
+        .map((id) => start(processHighlightWorkflow, [id])),
+    );
   }
   return ids.length;
 }

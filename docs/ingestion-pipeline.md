@@ -46,6 +46,34 @@ A highlight that is already `researched` or `discarded` returns before any of th
 
 Everything for one highlight — insights, links and `status = researched` — commits in one transaction under the lock, so parallel highlights can't both create the same insight, and a replay is a no-op. Model calls run outside the lock in the common case, so highlights processed in parallel don't queue behind each other's judge calls (which used to push waiters past the database `statement_timeout`). Only a stale verdict is re-judged under the lock; that cost is paid by the highlight that raced, and the others wait only for fast DB work plus that one re-judge.
 
+## Readwise import
+
+Connect from the Sync page (setup wizard). Spec: the "Readwise import" story in the Notion roadmap.
+
+```
+Sync → Connect → token check → kinds → Import
+  → connectReadwiseAction        app/(app)/sync/readwise-actions.ts
+      validate token → save encrypted (import_connections) → startReadwiseSync
+  → startReadwiseSync            lib/sync/start-readwise-sync.ts
+      claimReadwiseSyncSlot: one sync per user (advisory lock + running-event check)
+      → ingestion_event (source readwise, no email id) → start(readwiseSyncWorkflow)
+  → readwiseSyncWorkflow         lib/workflows/readwise-sync.ts
+      beginReadwiseSync          reads last_synced_at → updatedAfter
+      importReadwiseExportPage   x N: one /export/ page → books, refs, highlights; returns cursor + counts only
+      startHighlightWorkflows    one processHighlightWorkflow per pending highlight (shared with the email import)
+      completeReadwiseSync       event completed; last_synced_at = when this sync *began*
+  daily: vercel.json schedule → GET /api/cron/readwise-sync (CRON_SECRET) → startReadwiseSync per daily user
+```
+
+- **API** (`lib/ingestion/readwise.ts`): `GET /api/v2/auth/` validates a token (204); `GET /api/v2/export/?updatedAfter=&pageCursor=` is the bulk source (sources with `highlights[]`, `is_deleted` on both); `GET /api/v2/books/?page_size=1000` gives each source's category and `num_highlights`, which the wizard sums for per-kind counts. Categories: `books`, `articles`, `tweets`, `podcasts`, `supplementals` ("notes and other"). Deleted sources and highlights, and highlights with no text, are ignored.
+- **Rate limits and failures:** a 429 becomes a `RetryableError` with Readwise's `Retry-After` (the page step allows 30 retries, so a long first import finishes unattended). A rejected token marks the connection `needs_reconnect` (daily sync pauses, the Sources row shows Reconnect) and fails the sync. Pages already imported stay; the next sync resumes without duplicates because of the refs below.
+- **Token storage:** `import_connections.encrypted_token`, AES-256-GCM (`lib/crypto/secret-box.ts`) with `READWISE_TOKEN_ENCRYPTION_KEY`. It is decrypted only in `lib/authz/import-connections.ts` for sync steps; summaries returned to the UI never include it; errors and logs never contain it.
+- **Books:** Kindle sources match the shared catalog by ASIN (the same row Scribe uses). Other books match an existing `kind = 'book'` row by normalized title + author, else create one. Articles, tweets, podcasts and "other" get one `books` row per user and source (`kind` set), mapped through `import_book_refs(user_id, source, external_id)` since Readwise ids are only unique within one Readwise account. Highlights with no source title share one per-user "Unsorted Readwise notes" row. Readwise's `location` is a Kindle location, so `page` stays null.
+- **No duplicates, no re-processing** (`lib/ingestion/highlight-match.ts`, `lib/authz/readwise-import.ts`): a Readwise highlight is skipped if its id is already in `import_highlight_refs`, or if its text matches any highlight the user has in that book from any source. Match = equal after lowercasing and stripping everything but letters and digits, or one contains the other when the shorter is at least 40 normalized characters; the earliest match wins, and the batch matches against itself. A matched highlight keeps its status, insights and lineage; only a missing note is filled in. Every Readwise id seen is recorded in `import_highlight_refs`, so a re-sync is cheap and idempotent. Edits to an already-imported highlight's text are not picked up (known gap).
+- **Scribe after Readwise** (`saveNewHighlights`): a Scribe highlight whose text matches an existing highlight is not inserted. If it carries a handwritten note the existing one lacks (Readwise can't carry those), the note is transcribed and saved on the existing highlight (appended after a Readwise note, scan kept), the highlight is reset to `pending` with its analysis cleared and attached to the Scribe event, and that event's workflows pick it up. Re-merging keeps the insights it already feeds: the link's `contribution` is updated and the description regenerated (`updateContributionIfChanged`, `listContributionsWith`). Insights from the first run that the new run no longer produces are not removed (known gap). Re-sending the same notebook does nothing. A matched Scribe highlight with only a typed note gets the note if it had none, with no restart.
+- **Cost:** a first import is thousands of highlights times several model calls. Develop with mocked clients and fixtures; never run a real import without confirming (CLAUDE.md).
+- **One sync at a time:** `claimReadwiseSyncSlot` takes a per-user advisory lock, abandons a sync "running" for over 3 hours (its workflow was lost), and refuses if another is running; "Sync now" while one runs joins its progress.
+
 ## Sync page counts
 
 `/sync` lists the viewer's 50 most recent `ingestion_events` (`listRecentSyncs` in `lib/authz/ingestion-events.ts`). Counts are derived in SQL from the highlights each event imported (`highlights.ingestion_event_id`); nothing is stored on the event.
@@ -58,6 +86,8 @@ Everything for one highlight — insights, links and `status = researched` — c
 The Library opens scoped to one sync with `?sync=<ingestion_event_id>` (highlights by `ingestionEventId`, insights through lineage).
 
 ## Setup (one-time, manual)
+
+Readwise also needs `READWISE_TOKEN_ENCRYPTION_KEY` (`openssl rand -base64 32`) and `CRON_SECRET` on the deployment; Vercel sends `CRON_SECRET` as a Bearer token to the daily schedule.
 
 1. Resend: enable receiving on the account's `*.resend.app` domain (free tier) and add a webhook for `email.received` pointing at `https://<deployment>/api/inbound/resend`. Copy the signing secret.
 2. Set `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `INBOUND_EMAIL_DOMAIN` (e.g. `ioestiogra.resend.app`) and the AI/Supabase variables on the deployment (see `.env.example`).

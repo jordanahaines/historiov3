@@ -10,6 +10,7 @@ function book(id: string, over: Partial<LibraryBook> = {}): LibraryBook {
     id,
     title: `Title ${id}`,
     author: `Author ${id}`,
+    kind: "book",
     coverImageUrl: null,
     lastHighlightAt: "2026-01-01T00:00:00Z",
     highlightCount: 3,

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { highlights, userBooks } from "@/lib/db/schema";
@@ -294,4 +294,105 @@ export async function releaseHighlightRetry(
     .where(
       and(eq(highlights.id, highlightId), eq(highlights.status, claim.status)),
     );
+}
+
+/** A highlight already in a book, for cross-source matching. */
+export type BookHighlightForMatching = {
+  id: string;
+  source: Highlight["source"];
+  text: string;
+  noteText: string | null;
+  noteOrigin: Highlight["noteOrigin"];
+};
+
+/** Every highlight the user has in the book, oldest first (so the earliest match wins). */
+export async function listBookHighlightsForMatching(
+  userId: string,
+  bookId: string,
+): Promise<BookHighlightForMatching[]> {
+  return db
+    .select({
+      id: highlights.id,
+      source: highlights.source,
+      text: highlights.highlightedText,
+      noteText: highlights.noteText,
+      noteOrigin: highlights.noteOrigin,
+    })
+    .from(highlights)
+    .where(and(eq(highlights.userId, userId), eq(highlights.bookId, bookId)))
+    .orderBy(asc(highlights.createdAt), asc(highlights.id));
+}
+
+/** Adds a note to a highlight that has none; never overwrites an existing note. Returns whether it did. */
+export async function addNoteIfMissing(
+  userId: string,
+  highlightId: string,
+  note: { text: string; origin: NonNullable<Highlight["noteOrigin"]> },
+): Promise<boolean> {
+  const updated = await db
+    .update(highlights)
+    .set({ noteText: note.text, noteOrigin: note.origin })
+    .where(
+      and(
+        eq(highlights.id, highlightId),
+        eq(highlights.userId, userId),
+        or(isNull(highlights.noteText), eq(highlights.noteText, "")),
+      ),
+    )
+    .returning({ id: highlights.id });
+  return updated.length > 0;
+}
+
+/**
+ * Gives an existing highlight (one that arrived from another source, e.g.
+ * Readwise) the reader's handwritten note from a Scribe notebook, and sends it
+ * back through the pipeline: the note and its scan are saved (a transcription
+ * is appended after any note the highlight already has), the status goes back
+ * to `pending` with the old analysis cleared, and the highlight is attached to
+ * the importing event so that event's workflows pick it up. Insights it already
+ * feeds are kept; the re-merge updates its contribution to them.
+ */
+export async function upgradeHighlightWithHandwrittenNote(
+  userId: string,
+  highlightId: string,
+  input: {
+    noteText: string;
+    noteImagePath: string | null;
+    ingestionEventId: string | null;
+  },
+): Promise<boolean> {
+  const [existing] = await db
+    .select({
+      noteText: highlights.noteText,
+      noteOrigin: highlights.noteOrigin,
+    })
+    .from(highlights)
+    .where(and(eq(highlights.id, highlightId), eq(highlights.userId, userId)))
+    .limit(1);
+  if (!existing) return false;
+
+  const previous = existing.noteText?.trim() ?? "";
+  // Re-sending the same notebook must change nothing.
+  if (previous.includes(input.noteText.trim())) return false;
+  const noteText = previous
+    ? `${previous}\n\n${input.noteText}`
+    : input.noteText;
+
+  await db
+    .update(highlights)
+    .set({
+      noteText,
+      noteOrigin: previous ? (existing.noteOrigin ?? "typed") : "handwritten",
+      noteImagePath: input.noteImagePath,
+      // Kept on its original event when the importer has none (a CLI run).
+      ...(input.ingestionEventId
+        ? { ingestionEventId: input.ingestionEventId }
+        : {}),
+      status: "pending",
+      context: null,
+      discardReason: null,
+      researchedAt: null,
+    })
+    .where(eq(highlights.id, highlightId));
+  return true;
 }

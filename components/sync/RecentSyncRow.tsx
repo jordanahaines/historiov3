@@ -7,6 +7,7 @@ import { describeSync } from "@/lib/sync/sync-row";
 
 const SOURCE_LABELS: Record<RecentSync["source"], string> = {
   kindle_scribe: "Kindle Scribe by email",
+  readwise: "Readwise",
 };
 
 const linkClass =
