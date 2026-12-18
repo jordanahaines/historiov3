@@ -41,12 +41,17 @@ export type ShortlistedInsight = {
 /**
  * Serializes insight writes for one user: parallel per-highlight workflows
  * would otherwise each find "no match" for the same real-world thing and both
- * insert it. Released automatically at the end of the transaction.
+ * insert it. Released automatically at the end of the transaction. Returns
+ * false (without waiting) when another session holds it.
  */
-export async function lockUserInsights(tx: Tx, userId: string): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`,
+export async function tryLockUserInsights(
+  tx: Tx,
+  userId: string,
+): Promise<boolean> {
+  const rows = await tx.execute<{ locked: boolean }>(
+    sql`select pg_try_advisory_xact_lock(hashtextextended(${userId}, 0)) as locked`,
   );
+  return Array.from(rows)[0].locked;
 }
 
 /**
@@ -303,15 +308,48 @@ export async function markHighlightResearched(
     .where(eq(highlights.id, highlightId));
 }
 
-/** Runs `fn` in a transaction holding the user's insight lock. */
+const LOCK_RETRY_MIN_MS = 50;
+const LOCK_RETRY_MAX_MS = 1000;
+const LOCK_WAIT_LIMIT_MS = 10 * 60 * 1000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Runs `fn` in a transaction holding the user's insight lock.
+ *
+ * Waiting for the lock holds no database connection: each attempt is a short
+ * transaction that tries the lock, and a failed attempt ends (returning its
+ * connection to the pool) before sleeping with jittered backoff and trying
+ * again. A blocking `pg_advisory_xact_lock` would instead pin one pooled
+ * connection per waiting highlight, and a burst of parallel highlights (a
+ * Readwise sync, or the CLI) starves everything else that needs the pool.
+ * Waiters aren't served in order, which is fine: the work is order-independent.
+ */
 export async function withUserInsightLock<T>(
   userId: string,
   fn: (tx: Tx) => Promise<T>,
+  options: { waitLimitMs?: number; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await lockUserInsights(tx, userId);
-    return fn(tx);
-  });
+  const waitLimitMs = options.waitLimitMs ?? LOCK_WAIT_LIMIT_MS;
+  const wait = options.sleep ?? sleep;
+  const startedAt = Date.now();
+  let delay = LOCK_RETRY_MIN_MS;
+
+  for (;;) {
+    const result = await db.transaction(async (tx) => {
+      if (!(await tryLockUserInsights(tx, userId))) return null;
+      return { value: await fn(tx) };
+    });
+    if (result) return result.value;
+
+    if (Date.now() - startedAt >= waitLimitMs) {
+      throw new Error(
+        `Timed out waiting for the insight lock for user ${userId}`,
+      );
+    }
+    await wait(delay * (0.5 + Math.random()));
+    delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
+  }
 }
 
 /** The highlight's owner, read before taking the lock. */
