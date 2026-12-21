@@ -32,7 +32,7 @@ export function SubscribeModal({ open, onClose }: SubscribeModalProps) {
             </Modal.Heading>
           </Modal.Header>
           <Modal.Body className="flex flex-col gap-4 py-4">
-            <div className="flex items-end gap-4">
+            <div className="flex items-start gap-4">
               <Image
                 src="/landing/jordan.webp"
                 alt="Jordan Haines"
@@ -41,9 +41,9 @@ export function SubscribeModal({ open, onClose }: SubscribeModalProps) {
                 className="h-auto w-[88px] shrink-0"
               />
               <p className="text-ink-secondary text-sm leading-relaxed">
-                I write about building Historio on my Substack, Learn - Build -
-                Teach - Repeat. Subscribe for updates on how I&apos;m building
-                Historio, and other related musings.
+                I write about building Historio on my Substack, Learn, Build,
+                Teach {`{Repeat}`}. Subscribe for updates on how I&apos;m
+                building Historio, and other related musings.
               </p>
             </div>
             <iframe
