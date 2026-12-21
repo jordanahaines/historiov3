@@ -1,7 +1,5 @@
 import Image from "next/image";
 
-import type { SubstackPost } from "@/lib/landing/substack-feed";
-
 import { GoalItem } from "./GoalItem";
 import { RecentPosts } from "./RecentPosts";
 import { SubstackEmailForm } from "./SubstackEmailForm";
@@ -15,7 +13,7 @@ const GOALS = [
   { number: "2.5", text: "Create something other Historynauts really enjoy." },
 ];
 
-export function SideProject({ posts }: { posts: SubstackPost[] }) {
+export function SideProject() {
   return (
     <section className="border-border flex justify-center border-t px-6 py-[88px] lg:px-[72px]">
       <div className="flex w-full max-w-[1152px] flex-col gap-6">
@@ -48,7 +46,7 @@ export function SideProject({ posts }: { posts: SubstackPost[] }) {
             </p>
             <SubstackEmailForm />
           </div>
-          <RecentPosts posts={posts} />
+          <RecentPosts />
         </div>
       </div>
     </section>

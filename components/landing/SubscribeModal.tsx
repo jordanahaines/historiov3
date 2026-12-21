@@ -1,6 +1,7 @@
 "use client";
 
 import { Modal } from "@heroui/react";
+import Image from "next/image";
 
 import { SUBSTACK_EMBED_URL } from "@/lib/landing/links";
 
@@ -31,11 +32,20 @@ export function SubscribeModal({ open, onClose }: SubscribeModalProps) {
             </Modal.Heading>
           </Modal.Header>
           <Modal.Body className="flex flex-col gap-4 py-4">
-            <p className="text-ink-secondary text-sm leading-relaxed">
-              I write about building Historio on my Substack, Learn Build Teach:
-              what&apos;s working, what isn&apos;t, and a heads-up when Historio
-              opens to more readers. Free, and you can unsubscribe any time.
-            </p>
+            <div className="flex items-end gap-4">
+              <Image
+                src="/landing/jordan.webp"
+                alt="Jordan Haines"
+                width={210}
+                height={196}
+                className="h-auto w-[88px] shrink-0"
+              />
+              <p className="text-ink-secondary text-sm leading-relaxed">
+                I write about building Historio on my Substack, Learn - Build -
+                Teach - Repeat. Subscribe for updates on how I&apos;m building
+                Historio, and other related musings.
+              </p>
+            </div>
             <iframe
               src={SUBSTACK_EMBED_URL}
               title="Subscribe to Learn Build Teach on Substack"

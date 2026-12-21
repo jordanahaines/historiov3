@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 
 import { LandingPage } from "@/components/landing/LandingPage";
 import { getGitHubStars } from "@/lib/landing/github-stars";
-import { getRecentSubstackPosts } from "@/lib/landing/substack-feed";
 
 export const metadata: Metadata = {
   title: "Historio: find the connections between your favorite histories",
@@ -12,9 +11,6 @@ export const metadata: Metadata = {
 
 /** Public landing page: never redirects, whether or not there is a viewer. */
 export default async function HomePage() {
-  const [stars, posts] = await Promise.all([
-    getGitHubStars(),
-    getRecentSubstackPosts(),
-  ]);
-  return <LandingPage stars={stars} posts={posts} />;
+  const stars = await getGitHubStars();
+  return <LandingPage stars={stars} />;
 }

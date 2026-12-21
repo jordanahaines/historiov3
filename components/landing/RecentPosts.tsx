@@ -1,10 +1,9 @@
 import { LuArrowUpRight } from "react-icons/lu";
 
-import type { SubstackPost } from "@/lib/landing/substack-feed";
+import { HISTORIO_POSTS } from "@/lib/landing/links";
 
-/** The newest Substack posts; renders nothing when there are none. */
-export function RecentPosts({ posts }: { posts: SubstackPost[] }) {
-  if (posts.length === 0) return null;
+/** Links to the Building Historio posts on Substack. */
+export function RecentPosts() {
   return (
     <aside
       aria-labelledby="recent-posts"
@@ -14,10 +13,10 @@ export function RecentPosts({ posts }: { posts: SubstackPost[] }) {
         id="recent-posts"
         className="text-ink-secondary text-xs font-semibold tracking-[1.6px]"
       >
-        RECENT POSTS
+        BUILDING HISTORIO
       </h3>
       <ul className="divide-border flex flex-col divide-y">
-        {posts.map((post) => (
+        {HISTORIO_POSTS.map((post) => (
           <li key={post.url}>
             <a
               href={post.url}

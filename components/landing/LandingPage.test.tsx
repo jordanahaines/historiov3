@@ -13,22 +13,8 @@ import { LandingPage } from "./LandingPage";
 
 afterEach(cleanup);
 
-const POSTS = [
-  {
-    title: "Living in Minneapolis",
-    url: "https://learnbuildteach.substack.com/p/a",
-  },
-  {
-    title: "Starving the Noise",
-    url: "https://learnbuildteach.substack.com/p/b",
-  },
-];
-
-function setup({
-  stars = 0,
-  posts = POSTS,
-}: { stars?: number | null; posts?: typeof POSTS } = {}) {
-  render(<LandingPage stars={stars} posts={posts} />);
+function setup({ stars = 0 }: { stars?: number | null } = {}) {
+  render(<LandingPage stars={stars} />);
 }
 
 describe("LandingPage", () => {
@@ -96,18 +82,27 @@ describe("LandingPage", () => {
     for (const image of images) expect(image.getAttribute("alt")).toBeTruthy();
   });
 
-  it("lists the newest Substack posts and hides the box when there are none", () => {
+  it("links the two Building Historio posts on Substack", () => {
     setup();
-    const posts = screen.getByRole("complementary", { name: "RECENT POSTS" });
-    expect(
-      within(posts)
-        .getByRole("link", { name: /Living in Minneapolis/ })
-        .getAttribute("href"),
-    ).toBe("https://learnbuildteach.substack.com/p/a");
-    cleanup();
+    const posts = screen.getByRole("complementary", {
+      name: "BUILDING HISTORIO",
+    });
+    const links = within(posts).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://learnbuildteach.substack.com/p/building-historio-episode-1-which",
+      "https://learnbuildteach.substack.com/p/building-historio-episode-0",
+    ]);
+  });
 
-    setup({ posts: [] });
-    expect(screen.queryByText("RECENT POSTS")).toBeNull();
+  it("shows Jordan's photo in the Subscribe modal", async () => {
+    setup();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Subscribe for Updates" })[0],
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("img", { name: "Jordan Haines" }),
+    ).toBeTruthy();
   });
 
   it("shows the GitHub star count only once there are stars", () => {

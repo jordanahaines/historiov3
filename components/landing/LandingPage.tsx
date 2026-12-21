@@ -1,26 +1,24 @@
-import type { SubstackPost } from "@/lib/landing/substack-feed";
-
 import { DemoCta } from "./DemoCta";
 import { HowItWorks } from "./HowItWorks";
 import { LandingFooter } from "./LandingFooter";
 import { LandingHeader } from "./LandingHeader";
 import { Masthead } from "./Masthead";
 import { SideProject } from "./SideProject";
+import { SiteSketches } from "./SiteSketches";
 import { SubscribeProvider } from "./SubscribeProvider";
 
-type LandingPageProps = { stars: number | null; posts: SubstackPost[] };
-
 /** The public marketing page at `/`, from the Landing Page v2 design. */
-export function LandingPage({ stars, posts }: LandingPageProps) {
+export function LandingPage({ stars }: { stars: number | null }) {
   return (
     <SubscribeProvider>
-      <div className="bg-paper text-ink flex min-h-full flex-col">
+      <div className="bg-paper text-ink relative isolate flex min-h-full flex-col">
+        <SiteSketches />
         <LandingHeader stars={stars} />
-        <main className="mx-auto w-full max-w-[1440px] flex-1">
+        <main className="relative mx-auto w-full max-w-[1440px] flex-1">
           <Masthead />
           <HowItWorks />
           <DemoCta />
-          <SideProject posts={posts} />
+          <SideProject />
         </main>
         <LandingFooter />
       </div>
