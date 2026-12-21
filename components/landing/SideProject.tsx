@@ -2,7 +2,7 @@ import Image from "next/image";
 
 import { GoalItem } from "./GoalItem";
 import { RecentPosts } from "./RecentPosts";
-import { SubstackEmailForm } from "./SubstackEmailForm";
+import { SubscribeButton } from "./SubscribeButton";
 
 const GOALS = [
   { number: "1", text: "Build the app I wish existed to explore history." },
@@ -44,7 +44,7 @@ export function SideProject() {
               and strategies I find useful, along with related things, on my
               Substack.
             </p>
-            <SubstackEmailForm />
+            <SubscribeButton />
           </div>
           <RecentPosts />
         </div>

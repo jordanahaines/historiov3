@@ -125,7 +125,7 @@ describe("Subscribe for Updates", () => {
     const triggers = screen.getAllByRole("button", {
       name: "Subscribe for Updates",
     });
-    // Header, masthead, and the side-project form.
+    // Header, masthead, and the side-project section.
     expect(triggers).toHaveLength(3);
 
     for (const trigger of triggers) {

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Technical reference for Claude Code working on Historio v3. This repo is a deliberate restart of the original `historio-app` (Boards + six Elements), which grew beyond its purpose. **Scope discipline is the point of v3**: see everything you've read — Kindle highlights, turned into Insights — on one map and one timeline. Don't bring back features from v1 (Elements, grid layouts, comments, forking, per-Element filters) unless the Project Overview (below) calls for them.
+Technical reference for Claude Code working on Historio v3. This repo is a deliberate restart of the original `historio-app` (Boards + six Elements), which grew beyond its purpose. **Scope discipline is the point of v3**: see everything you've read — Kindle highlights, turned into Insights — on one map and one timeline. Don't bring back features from v1 (Elements, grid layouts, forking, per-Element filters) unless the Project Overview (below) calls for them. Two things that look like v1 features **are** planned for v3: Reddit-style comment threads on Insights, and Historio AI (the "Histo Ryan" AI historian). Build them only when the Overview's epics and sitemap say they are in scope; the landing page may already describe them.
 
 ## Project Context (Notion)
 

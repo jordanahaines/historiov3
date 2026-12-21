@@ -12,10 +12,6 @@ export function DemoCta() {
             See what Historio can do with actual notes and highlights from my
             reading
           </h2>
-          <p className="text-ink-secondary font-serif text-lg leading-[27px]">
-            The full library behind this page: 9 books, 365 highlights, 623
-            insights, a map, a timeline and my handwritten margin notes.
-          </p>
         </div>
         <CheckItOutLink size="lg" />
       </div>
